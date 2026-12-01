@@ -197,6 +197,37 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["organizationName", "timezone", "standardDailyMinutes", "requireEmailVerification", "updatedAt"]
+    },
+    "SyncUp": {
+      "title": "SyncUp",
+      "description": "Team sync-up session created by an employee or admin with a shareable public submission link and optional persisted AI summary report.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "creatorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "aiReport": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "date", "status", "creatorUid", "creatorName", "createdAt", "updatedAt"]
+    },
+    "SyncUpEntry": {
+      "title": "SyncUpEntry",
+      "description": "Daily progress update submitted by a subordinate via a sync-up link, keyed by device cookie ID for editing without login.",
+      "type": "object",
+      "properties": {
+        "syncUpId": { "type": "string", "minLength": 16, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceKey": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tasksText": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["syncUpId", "deviceKey", "creatorUid", "participantName", "tasksText", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -239,6 +270,14 @@
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/AppSettings" },
       "description": "Global application settings."
+    },
+    "/syncUps/{syncUpId}": {
+      "schema": { "$ref": "#/entities/SyncUp" },
+      "description": "Sync-Up sessions with shareable public links and AI summary reports."
+    },
+    "/syncUps/{syncUpId}/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/SyncUpEntry" },
+      "description": "Subordinate text responses for a sync-up session."
     }
   }
 }

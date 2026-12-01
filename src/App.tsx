@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { AppView, UserProfile, WorkLog } from './types';
+import { AppView, isEmailVerificationExempt, UserProfile, WorkLog } from './types';
 import { db, handleFirestoreError, OperationType } from './lib/firebase';
 import { sortWorkLogsDesc } from './lib/firestoreService';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -23,6 +23,17 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { AdminWorkLogs } from './components/AdminWorkLogs';
 import { AdminCategoriesOutcomes } from './components/AdminCategoriesOutcomes';
 import { ProfileSettings } from './components/ProfileSettings';
+import { SyncUpManager } from './components/SyncUpManager';
+import { PublicSyncUpPortal } from './components/PublicSyncUpPortal';
+
+function getPublicSyncUpIdFromLocation(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const queryId = (params.get('syncup') || '').trim();
+  if (queryId) return queryId;
+  const pathMatch = /^\/syncup\/([a-zA-Z0-9_-]{16,128})\/?$/.exec(window.location.pathname);
+  return pathMatch ? pathMatch[1] : null;
+}
 
 const AuthenticatedWorkspace: React.FC = () => {
   const { userProfile, categories, holidays } = useAuth();
@@ -195,6 +206,8 @@ const AuthenticatedWorkspace: React.FC = () => {
 
       {safeView === 'my-presets' && <UserPresetsManager />}
 
+      {safeView === 'sync-up-record' && <SyncUpManager />}
+
       {safeView === 'holiday-calendar' && <HolidayCalendar isAdminMode={false} />}
 
       {safeView === 'export-reports' && (
@@ -258,7 +271,12 @@ const AuthenticatedWorkspace: React.FC = () => {
 };
 
 const AppRouter: React.FC = () => {
+  const publicSyncUpId = getPublicSyncUpIdFromLocation();
   const { firebaseUser, userProfile, authReady, profileLoading, needsProfileSetup } = useAuth();
+
+  if (publicSyncUpId) {
+    return <PublicSyncUpPortal syncUpId={publicSyncUpId} />;
+  }
 
   if (!authReady || (firebaseUser && profileLoading)) {
     return (
@@ -279,7 +297,7 @@ const AppRouter: React.FC = () => {
     return <CompleteProfileGate />;
   }
 
-  if (!firebaseUser.emailVerified) {
+  if (!firebaseUser.emailVerified && !isEmailVerificationExempt(firebaseUser.email)) {
     return <EmailVerificationGate />;
   }
 

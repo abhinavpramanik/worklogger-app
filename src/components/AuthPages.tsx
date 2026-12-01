@@ -23,7 +23,11 @@ import {
 import { auth } from '../lib/firebase';
 import { createUserProfileWithEmployeeId, isEmployeeIdAvailable } from '../lib/firestoreService';
 import { useAuth } from '../contexts/AuthContext';
-import { VALIDATION_LIMITS } from '../types';
+import {
+  isBootstrappedAdminEmail,
+  isEmailVerificationExempt,
+  VALIDATION_LIMITS,
+} from '../types';
 
 type AuthScreen = 'login' | 'register' | 'forgot-password';
 
@@ -88,7 +92,17 @@ export const AuthPages: React.FC = () => {
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (err) {
-      setError(formatAuthError(err));
+      const code = (err as { code?: string })?.code || '';
+      if (
+        isEmailVerificationExempt(email.trim()) &&
+        (code === 'auth/user-not-found' || code === 'auth/invalid-credential')
+      ) {
+        setError(
+          'Invalid password, or abhinav@admin.com has not been created yet in Firebase Console → Authentication → Users.'
+        );
+      } else {
+        setError(formatAuthError(err));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -117,6 +131,12 @@ export const AuthPages: React.FC = () => {
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setError('Enter a valid work email address.');
+      return;
+    }
+    if (isEmailVerificationExempt(cleanEmail)) {
+      setError(
+        'This admin account cannot be created through public registration. Add it in Firebase Console → Authentication → Users.'
+      );
       return;
     }
     if (password.length < 6) {
@@ -499,8 +519,12 @@ export const AuthPages: React.FC = () => {
 
 export const CompleteProfileGate: React.FC = () => {
   const { firebaseUser, logout } = useAuth();
-  const [fullName, setFullName] = useState(firebaseUser?.displayName || '');
-  const [employeeId, setEmployeeId] = useState('');
+  const [fullName, setFullName] = useState(
+    firebaseUser?.displayName || (isBootstrappedAdminEmail(firebaseUser?.email) ? 'Abhinav' : '')
+  );
+  const [employeeId, setEmployeeId] = useState(
+    isBootstrappedAdminEmail(firebaseUser?.email) ? 'ADMIN-001' : ''
+  );
   const [department, setDepartment] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);

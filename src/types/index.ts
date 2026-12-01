@@ -79,9 +79,27 @@ export const VALIDATION_LIMITS = {
   LEAVE_REASON_MAX: 1000,
   LEAVE_NOTE_MAX: 1000,
   ORG_NAME_MAX: 120,
+  SYNCUP_TITLE_MAX: 140,
+  SYNCUP_TASKS_MAX: 8000,
 } as const;
 
-export const BOOTSTRAPPED_SUPER_ADMIN_EMAIL = 'abhinavpramanikatwork@gmail.com';
+export const BOOTSTRAPPED_SUPER_ADMIN_EMAIL = 'abhinav@admin.com';
+export const BOOTSTRAPPED_SUPER_ADMIN_EMAILS = [
+  'abhinav@admin.com',
+  'abhinavpramanikatwork@gmail.com',
+] as const;
+
+export function isBootstrappedAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return (BOOTSTRAPPED_SUPER_ADMIN_EMAILS as readonly string[]).includes(normalized);
+}
+
+export function isEmailVerificationExempt(email?: string | null): boolean {
+  if (!email) return false;
+  return email.trim().toLowerCase() === 'abhinav@admin.com';
+}
+
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';
 
 export interface UserProfile {
@@ -209,6 +227,7 @@ export type AppView =
   | 'add-work-log'
   | 'work-log-history'
   | 'my-presets'
+  | 'sync-up-record'
   | 'holiday-calendar'
   | 'export-reports'
   | 'profile'
@@ -219,3 +238,55 @@ export type AppView =
   | 'admin-categories'
   | 'admin-reports'
   | 'admin-settings';
+
+export interface ParsedVoiceEntry {
+  categoryName: string;
+  tasks: string;
+  outcome: string;
+  status: TaskStatus;
+  startTime: string;
+  endTime: string;
+  plannedMinutes: number;
+  breakMinutes: number;
+}
+
+export type SyncUpStatus = 'open' | 'closed';
+
+export interface SyncUpPersonDigest {
+  participantName: string;
+  summary: string;
+  keyHighlights: string[];
+  statusTone: 'On Track' | 'Needs Attention' | 'Blocked';
+}
+
+export interface SyncUpAiReport {
+  executiveSummary: string;
+  perPersonDigests: SyncUpPersonDigest[];
+  blockers: string[];
+  followUps: string[];
+  generatedAt: string;
+  entryCount: number;
+}
+
+export interface SyncUp {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  status: SyncUpStatus;
+  creatorUid: string;
+  creatorName: string;
+  aiReport?: SyncUpAiReport | null;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface SyncUpEntry {
+  id: string;
+  syncUpId: string;
+  deviceKey: string;
+  creatorUid: string;
+  participantName: string;
+  tasksText: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}

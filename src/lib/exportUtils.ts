@@ -3,6 +3,8 @@ import {
   DEFAULT_TIMEZONE,
   Holiday,
   LeaveRequest,
+  SyncUp,
+  SyncUpEntry,
   TaskStatus,
   UserProfile,
   WorkLog,
@@ -711,4 +713,246 @@ export function exportDateWiseExcel(dataset: DateWiseReportDataset, filenamePref
   XLSX.utils.book_append_sheet(wb, ws2, 'Summary');
 
   XLSX.writeFile(wb, `${filenamePrefix}_${dataset.effectiveStartDate}_to_${dataset.filters.endDate}.xlsx`);
+}
+
+// ============================================================================
+// SYNC-UP REPORT EXPORTS (Excel, CSV, Markdown)
+// ============================================================================
+function safeFileSlug(raw: string): string {
+  return (raw || 'SyncUp')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48) || 'SyncUp';
+}
+
+function formatSyncUpEntryTime(entry: SyncUpEntry): string {
+  const ts = entry.updatedAt ?? entry.createdAt;
+  if (!ts) return 'Just now';
+  try {
+    return ts.toDate().toLocaleString('en-IN', {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
+export function formatSyncUpMarkdown(syncUp: SyncUp, entries: SyncUpEntry[]): string {
+  const lines: string[] = [];
+  lines.push(`# ${syncUp.title}`);
+  lines.push(`**Date:** ${syncUp.date}  `);
+  lines.push(`**Organizer:** ${syncUp.creatorName}  `);
+  lines.push(`**Responses:** ${entries.length}`);
+  lines.push('');
+
+  if (syncUp.aiReport) {
+    lines.push('## Executive Summary');
+    lines.push(syncUp.aiReport.executiveSummary);
+    lines.push('');
+
+    if (syncUp.aiReport.perPersonDigests.length > 0) {
+      lines.push('## Per-Person Digest');
+      syncUp.aiReport.perPersonDigests.forEach((d) => {
+        lines.push(`### ${d.participantName} (${d.statusTone})`);
+        lines.push(d.summary);
+        if (d.keyHighlights.length > 0) {
+          d.keyHighlights.forEach((h) => lines.push(`- ${h}`));
+        }
+        lines.push('');
+      });
+    }
+
+    if (syncUp.aiReport.blockers.length > 0) {
+      lines.push('## Blockers & Risks');
+      syncUp.aiReport.blockers.forEach((b) => lines.push(`- ${b}`));
+      lines.push('');
+    }
+
+    if (syncUp.aiReport.followUps.length > 0) {
+      lines.push('## Follow-Ups & Next Steps');
+      syncUp.aiReport.followUps.forEach((f) => lines.push(`- ${f}`));
+      lines.push('');
+    }
+  }
+
+  lines.push('## Recorded Team Updates');
+  if (entries.length === 0) {
+    lines.push('_No responses recorded yet._');
+  } else {
+    entries.forEach((entry) => {
+      lines.push(`### ${entry.participantName} (${formatSyncUpEntryTime(entry)})`);
+      lines.push(entry.tasksText);
+      lines.push('');
+    });
+  }
+
+  return lines.join('\n');
+}
+
+export function exportSyncUpCsv(syncUp: SyncUp, entries: SyncUpEntry[]): void {
+  const rows: string[][] = [
+    ['Sync-Up Title', syncUp.title],
+    ['Date', syncUp.date],
+    ['Organizer', syncUp.creatorName],
+    ['Status', syncUp.status.toUpperCase()],
+    ['Total Responses', String(entries.length)],
+    ['', ''],
+  ];
+
+  if (syncUp.aiReport) {
+    rows.push(['EXECUTIVE SUMMARY', syncUp.aiReport.executiveSummary]);
+    rows.push(['', '']);
+    rows.push(['PER-PERSON DIGEST', 'Status', 'Summary', 'Key Highlights']);
+    syncUp.aiReport.perPersonDigests.forEach((d) => {
+      rows.push([
+        d.participantName,
+        d.statusTone,
+        d.summary,
+        d.keyHighlights.join('; '),
+      ]);
+    });
+    rows.push(['', '']);
+    if (syncUp.aiReport.blockers.length > 0) {
+      rows.push(['BLOCKERS & RISKS']);
+      syncUp.aiReport.blockers.forEach((b) => rows.push([b]));
+      rows.push(['', '']);
+    }
+    if (syncUp.aiReport.followUps.length > 0) {
+      rows.push(['FOLLOW-UPS']);
+      syncUp.aiReport.followUps.forEach((f) => rows.push([f]));
+      rows.push(['', '']);
+    }
+  }
+
+  rows.push(['Team Member', 'Updated At', 'Tasks & Daily Update']);
+  entries.forEach((entry) => {
+    rows.push([
+      entry.participantName,
+      formatSyncUpEntryTime(entry),
+      entry.tasksText,
+    ]);
+  });
+
+  const csvContent =
+    '\uFEFF' + rows.map((row) => row.map((cell) => escapeCsvCell(cell)).join(',')).join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `SyncUp_${safeFileSlug(syncUp.title)}_${syncUp.date}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export function exportSyncUpExcel(syncUp: SyncUp, entries: SyncUpEntry[]): void {
+  const wb = XLSX.utils.book_new();
+
+  // Sheet 1: AI Summary & Digest
+  const wsSummaryRows: Array<Array<{ v: string | number; s?: Record<string, unknown> }>> = [
+    [
+      { v: 'Sync-Up Report', s: SHEET_HEADER_STYLE },
+      { v: syncUp.title, s: SHEET_HEADER_STYLE },
+      { v: syncUp.date, s: SHEET_HEADER_STYLE },
+      { v: `Organizer: ${syncUp.creatorName}`, s: SHEET_HEADER_STYLE },
+    ],
+    [
+      { v: 'Status', s: makeCellStyle('F8FAFC', 'left', true) },
+      { v: syncUp.status.toUpperCase(), s: makeCellStyle('FFFFFF', 'left') },
+      { v: 'Total Responses', s: makeCellStyle('F8FAFC', 'left', true) },
+      { v: entries.length, s: makeCellStyle('FFFFFF', 'right') },
+    ],
+  ];
+
+  if (syncUp.aiReport) {
+    wsSummaryRows.push([
+      { v: '', s: makeCellStyle('FFFFFF') },
+      { v: '', s: makeCellStyle('FFFFFF') },
+      { v: '', s: makeCellStyle('FFFFFF') },
+      { v: '', s: makeCellStyle('FFFFFF') },
+    ]);
+    wsSummaryRows.push([
+      { v: 'Executive Summary', s: SHEET_HEADER_STYLE },
+      { v: syncUp.aiReport.executiveSummary, s: makeCellStyle('FFFFFF', 'left', false, '0F172A', true) },
+      { v: '', s: makeCellStyle('FFFFFF') },
+      { v: '', s: makeCellStyle('FFFFFF') },
+    ]);
+    wsSummaryRows.push([
+      { v: '', s: makeCellStyle('FFFFFF') },
+      { v: '', s: makeCellStyle('FFFFFF') },
+      { v: '', s: makeCellStyle('FFFFFF') },
+      { v: '', s: makeCellStyle('FFFFFF') },
+    ]);
+    wsSummaryRows.push([
+      { v: 'Participant', s: SHEET_HEADER_STYLE },
+      { v: 'Status Tone', s: SHEET_HEADER_STYLE },
+      { v: 'Digest Summary', s: SHEET_HEADER_STYLE },
+      { v: 'Key Highlights', s: SHEET_HEADER_STYLE },
+    ]);
+    syncUp.aiReport.perPersonDigests.forEach((d, idx) => {
+      const bg = idx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
+      wsSummaryRows.push([
+        { v: d.participantName, s: makeCellStyle(bg, 'left', true) },
+        { v: d.statusTone, s: makeCellStyle(bg, 'center') },
+        { v: d.summary, s: makeCellStyle(bg, 'left', false, '0F172A', true) },
+        { v: d.keyHighlights.join(' • '), s: makeCellStyle(bg, 'left', false, '0F172A', true) },
+      ]);
+    });
+
+    if (syncUp.aiReport.blockers.length > 0) {
+      wsSummaryRows.push([
+        { v: '', s: makeCellStyle('FFFFFF') },
+        { v: '', s: makeCellStyle('FFFFFF') },
+        { v: '', s: makeCellStyle('FFFFFF') },
+        { v: '', s: makeCellStyle('FFFFFF') },
+      ]);
+      wsSummaryRows.push([
+        { v: 'Blockers & Risks', s: SHEET_HEADER_STYLE },
+        { v: syncUp.aiReport.blockers.join('\n'), s: makeCellStyle('FEF3C7', 'left', false, '92400E', true) },
+        { v: '', s: makeCellStyle('FFFFFF') },
+        { v: '', s: makeCellStyle('FFFFFF') },
+      ]);
+    }
+
+    if (syncUp.aiReport.followUps.length > 0) {
+      wsSummaryRows.push([
+        { v: 'Follow-Ups', s: SHEET_HEADER_STYLE },
+        { v: syncUp.aiReport.followUps.join('\n'), s: makeCellStyle('FFFFFF', 'left', false, '0F172A', true) },
+        { v: '', s: makeCellStyle('FFFFFF') },
+        { v: '', s: makeCellStyle('FFFFFF') },
+      ]);
+    }
+  }
+
+  const wsSummary = XLSX.utils.aoa_to_sheet(wsSummaryRows);
+  wsSummary['!cols'] = [{ wch: 24 }, { wch: 18 }, { wch: 52 }, { wch: 46 }];
+  XLSX.utils.book_append_sheet(wb, wsSummary, 'Summary & Report');
+
+  // Sheet 2: Raw Team Responses
+  const wsRespRows: Array<Array<{ v: string | number; s?: Record<string, unknown> }>> = [
+    [
+      { v: 'Team Member', s: SHEET_HEADER_STYLE },
+      { v: 'Updated At', s: SHEET_HEADER_STYLE },
+      { v: 'Recorded Daily Update', s: SHEET_HEADER_STYLE },
+    ],
+  ];
+  entries.forEach((entry, idx) => {
+    const bg = idx % 2 === 1 ? 'F8FAFC' : 'FFFFFF';
+    wsRespRows.push([
+      { v: entry.participantName, s: makeCellStyle(bg, 'left', true) },
+      { v: formatSyncUpEntryTime(entry), s: makeCellStyle(bg, 'left') },
+      { v: entry.tasksText, s: makeCellStyle(bg, 'left', false, '0F172A', true) },
+    ]);
+  });
+  const wsResp = XLSX.utils.aoa_to_sheet(wsRespRows);
+  wsResp['!cols'] = [{ wch: 24 }, { wch: 20 }, { wch: 76 }];
+  wsResp['!views'] = [{ state: 'frozen', ySplit: 1 }];
+  XLSX.utils.book_append_sheet(wb, wsResp, 'Team Responses');
+
+  XLSX.writeFile(wb, `SyncUp_${safeFileSlug(syncUp.title)}_${syncUp.date}.xlsx`);
 }

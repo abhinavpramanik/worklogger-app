@@ -24,7 +24,10 @@ service cloud.firestore {
     }
 
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.email == 'abhinav@admin.com'
+      );
     }
 
     function isOwner(uid) {
@@ -32,7 +35,10 @@ service cloud.firestore {
     }
 
     function isBootstrappedSuperAdmin() {
-      return isVerified() && request.auth.token.email == 'abhinavpramanikatwork@gmail.com';
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true && request.auth.token.email == 'abhinavpramanikatwork@gmail.com') ||
+        request.auth.token.email == 'abhinav@admin.com'
+      );
     }
 
     function userDocExists() {
@@ -219,6 +225,46 @@ service cloud.firestore {
         && data.requireEmailVerification is bool
         && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128))
         && data.updatedAt == request.time;
+    }
+
+    function isValidSyncUpReport(rep) {
+      return rep is map
+        && rep.keys().hasAll(['executiveSummary', 'perPersonDigests', 'blockers', 'followUps', 'generatedAt', 'entryCount'])
+        && rep.keys().hasOnly(['executiveSummary', 'perPersonDigests', 'blockers', 'followUps', 'generatedAt', 'entryCount'])
+        && rep.executiveSummary is string && rep.executiveSummary.size() <= 6000
+        && rep.perPersonDigests is list && rep.perPersonDigests.size() <= 150
+        && (rep.perPersonDigests.size() == 0 || rep.perPersonDigests[0] is map)
+        && rep.blockers is list && rep.blockers.size() <= 80
+        && (rep.blockers.size() == 0 || rep.blockers[0] is string)
+        && rep.followUps is list && rep.followUps.size() <= 80
+        && (rep.followUps.size() == 0 || rep.followUps[0] is string)
+        && rep.generatedAt is string && rep.generatedAt.size() <= 60
+        && rep.entryCount is number && rep.entryCount >= 0 && rep.entryCount <= 500;
+    }
+
+    function isValidSyncUp(data) {
+      return data.keys().hasAll(['title', 'date', 'status', 'creatorUid', 'creatorName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'date', 'status', 'creatorUid', 'creatorName', 'aiReport', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && isValidDateString(data.date)
+        && data.status in ['open', 'closed']
+        && isValidId(data.creatorUid)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 120
+        && (!('aiReport' in data) || data.aiReport == null || isValidSyncUpReport(data.aiReport))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSyncUpEntry(data, syncUpId, entryId) {
+      return data.keys().hasAll(['syncUpId', 'deviceKey', 'creatorUid', 'participantName', 'tasksText', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['syncUpId', 'deviceKey', 'creatorUid', 'participantName', 'tasksText', 'createdAt', 'updatedAt'])
+        && isValidId(data.syncUpId) && data.syncUpId == syncUpId
+        && isValidId(data.deviceKey) && data.deviceKey == entryId && data.deviceKey.size() >= 16 && data.deviceKey.size() <= 64
+        && isValidId(data.creatorUid)
+        && data.participantName is string && data.participantName.size() >= 1 && data.participantName.size() <= 120
+        && data.tasksText is string && data.tasksText.size() >= 1 && data.tasksText.size() <= 8000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // Collection: users
@@ -445,6 +491,69 @@ service cloud.firestore {
         && isValidSettings(incoming())
         && incoming().updatedBy == request.auth.uid;
       allow delete: if false;
+    }
+
+    // Collection: syncUps (public get by unguessable ID for share link; list/write scoped strictly to creator)
+    match /syncUps/{syncUpId} {
+      allow get: if isValidId(syncUpId) && syncUpId.size() >= 16;
+      allow list: if isVerified() && (existing().creatorUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(syncUpId)
+        && syncUpId.size() >= 16
+        && isActiveUser()
+        && isValidSyncUp(incoming())
+        && incoming().creatorUid == request.auth.uid
+        && incoming().status == 'open'
+        && !('aiReport' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(syncUpId)
+        && isActiveUser()
+        && isValidSyncUp(incoming())
+        && existing().creatorUid == request.auth.uid
+        && incoming().creatorUid == existing().creatorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'date', 'status', 'aiReport', 'updatedAt']);
+      allow delete: if isValidId(syncUpId)
+        && isActiveUser()
+        && existing().creatorUid == request.auth.uid;
+
+      // Subcollection: entries (subordinates read/write only their cookie-keyed doc when syncUp is open; creator lists all)
+      match /entries/{entryId} {
+        allow get: if isValidId(syncUpId)
+          && syncUpId.size() >= 16
+          && isValidId(entryId)
+          && entryId.size() >= 16;
+        allow list: if isVerified()
+          && (existing().creatorUid == request.auth.uid || isAdmin());
+        allow create: if isValidId(syncUpId)
+          && syncUpId.size() >= 16
+          && isValidId(entryId)
+          && entryId.size() >= 16
+          && isValidSyncUpEntry(incoming(), syncUpId, entryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/syncUps/$(syncUpId))
+          && get(/databases/$(database)/documents/syncUps/$(syncUpId)).data.status == 'open'
+          && incoming().creatorUid == get(/databases/$(database)/documents/syncUps/$(syncUpId)).data.creatorUid;
+        allow update: if isValidId(syncUpId)
+          && syncUpId.size() >= 16
+          && isValidId(entryId)
+          && entryId.size() >= 16
+          && isValidSyncUpEntry(incoming(), syncUpId, entryId)
+          && incoming().syncUpId == existing().syncUpId
+          && incoming().deviceKey == existing().deviceKey
+          && incoming().creatorUid == existing().creatorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['participantName', 'tasksText', 'updatedAt'])
+          && exists(/databases/$(database)/documents/syncUps/$(syncUpId))
+          && get(/databases/$(database)/documents/syncUps/$(syncUpId)).data.status == 'open';
+        allow delete: if isValidId(syncUpId)
+          && isValidId(entryId)
+          && isActiveUser()
+          && (existing().creatorUid == request.auth.uid || isAdmin());
+      }
     }
   }
 }

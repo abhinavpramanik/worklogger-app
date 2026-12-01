@@ -7,6 +7,7 @@ import {
   Copy,
   FileText,
   Loader2,
+  Mic,
   RefreshCw,
   Save,
   Send,
@@ -37,6 +38,7 @@ import {
   updateWorkLogDraft,
   WorkLogInputPayload,
 } from '../lib/firestoreService';
+import { VoiceWorkLogStudio } from './VoiceWorkLogStudio';
 
 interface WorkLogFormProps {
   initialLog: WorkLog | null;
@@ -69,6 +71,9 @@ export const WorkLogForm: React.FC<WorkLogFormProps> = ({
     [categories]
   );
 
+  const [entryMode, setEntryMode] = useState<'voice' | 'manual'>(() =>
+    initialLog || copiedFromLog ? 'manual' : 'voice'
+  );
   const [activeDocId, setActiveDocId] = useState<string | null>(initialLog?.id ?? null);
   const [activeSnapshot, setActiveSnapshot] = useState<WorkLog | null>(initialLog);
   const isEditingSubmitted = activeSnapshot?.entryStatus === 'Submitted';
@@ -135,6 +140,7 @@ export const WorkLogForm: React.FC<WorkLogFormProps> = ({
   }, [activeCategories, userPresets]);
 
   useEffect(() => {
+    setEntryMode(initialLog || copiedFromLog ? 'manual' : 'voice');
     setActiveDocId(initialLog?.id ?? null);
     setActiveSnapshot(initialLog);
     setDate(initialLog?.date || today);
@@ -420,6 +426,46 @@ export const WorkLogForm: React.FC<WorkLogFormProps> = ({
 
   return (
     <div className="space-y-6">
+      {!isEditingSubmitted && !copiedFromLog && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setEntryMode('voice')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                entryMode === 'voice'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Mic className="w-3.5 h-3.5" />
+              Voice Logger
+            </button>
+            <button
+              type="button"
+              onClick={() => setEntryMode('manual')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                entryMode === 'manual'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Manual Form
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenCopyModal}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            Copy Previous Work Log
+          </button>
+        </div>
+      )}
+
       {!isEditingSubmitted && draftLogs.length > 0 && (
         <div className="bg-white border border-slate-200 rounded-xl p-4">
           <div className="flex items-center justify-between gap-4 mb-2.5">
@@ -430,12 +476,15 @@ export const WorkLogForm: React.FC<WorkLogFormProps> = ({
           </div>
           <div className="flex flex-wrap gap-2">
             {draftLogs.map((d) => {
-              const isCurrent = d.id === activeDocId;
+              const isCurrent = d.id === activeDocId && entryMode === 'manual';
               return (
                 <button
                   key={d.id}
                   type="button"
-                  onClick={() => onSelectDraft(d)}
+                  onClick={() => {
+                    onSelectDraft(d);
+                    setEntryMode('manual');
+                  }}
                   className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors text-left max-w-xs truncate ${
                     isCurrent
                       ? 'bg-blue-50 border-blue-300 text-blue-800'
@@ -451,7 +500,14 @@ export const WorkLogForm: React.FC<WorkLogFormProps> = ({
         </div>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      {entryMode === 'voice' && !isEditingSubmitted && !copiedFromLog ? (
+        <VoiceWorkLogStudio
+          holidays={holidays}
+          onSavedSuccess={onSavedSuccess}
+          onSwitchToManual={() => setEntryMode('manual')}
+        />
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         {/* Form Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -887,6 +943,7 @@ export const WorkLogForm: React.FC<WorkLogFormProps> = ({
           </div>
         </form>
       </div>
+      )}
 
       {confirmDiscard && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40">

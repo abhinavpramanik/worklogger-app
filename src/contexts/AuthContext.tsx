@@ -4,10 +4,11 @@ import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import {
   AppNotification,
   AppSettings,
-  BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
   Category,
   DEFAULT_TIMEZONE,
   Holiday,
+  isBootstrappedAdminEmail,
+  isEmailVerificationExempt,
   UserPreset,
   UserProfile,
 } from '../types';
@@ -85,8 +86,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setNeedsProfileSetup(false);
 
           if (
-            firebaseUser.emailVerified &&
-            firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase() &&
+            (firebaseUser.emailVerified || isEmailVerificationExempt(firebaseUser.email)) &&
+            isBootstrappedAdminEmail(firebaseUser.email) &&
             data.role !== 'super_admin'
           ) {
             void claimBootstrappedSuperAdminRole(firebaseUser.uid);
@@ -106,7 +107,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [authReady, firebaseUser]);
 
   const isVerifiedAndActive = Boolean(
-    firebaseUser?.emailVerified && userProfile && userProfile.accountStatus === 'active'
+    (firebaseUser?.emailVerified || isEmailVerificationExempt(firebaseUser?.email)) &&
+      userProfile &&
+      userProfile.accountStatus === 'active'
   );
 
   useEffect(() => {
