@@ -292,17 +292,16 @@ async function createApp() {
         parseResponse = await withRetry(
           () =>
             ai.models.generateContent({
-              model: 'gemini-4-hydrogen',
+              model: 'gemini-3.1-flash-lite',
               contents: requestContents,
               config: {
                 systemInstruction: structuringInstruction,
                 responseMimeType: 'application/json',
-                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
                 responseSchema: entrySchema,
               },
             }),
           1,
-          400
+          350
         );
       } catch (primaryErr) {
         if (!isTransientError(primaryErr)) {
@@ -311,11 +310,12 @@ async function createApp() {
         parseResponse = await withRetry(
           () =>
             ai.models.generateContent({
-              model: 'gemini-3.1-flash-lite',
+              model: 'gemini-4-hydrogen',
               contents: requestContents,
               config: {
                 systemInstruction: structuringInstruction,
                 responseMimeType: 'application/json',
+                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
                 responseSchema: entrySchema,
               },
             }),
@@ -452,45 +452,40 @@ async function createApp() {
               (liveTranscript
                 ? `Browser caption hint (prefer the actual audio recording): "${liveTranscript}"\n\n`
                 : '') +
-              'Transcribe this team member daily sync-up voice recording into clean, well-punctuated plain English text describing what tasks they worked on today, progress, and any blockers.',
+              'Transcribe this team member daily sync-up voice recording into clean, well-punctuated plain English text.',
           },
         ],
       };
 
-      const schema = {
-        type: Type.OBJECT,
-        properties: {
-          transcript: { type: Type.STRING },
-        },
-        required: ['transcript'],
-      };
+      const transcribeInstruction =
+        'You transcribe spoken employee daily sync-up audio into clean, accurate, well-punctuated plain English text. ' +
+        'Output ONLY the verbatim transcript text with no intro, labels, quotes, or markdown formatting. ' +
+        'If no intelligible speech is audible, output an empty string.';
 
       let response;
       try {
         response = await withRetry(
           () =>
             ai.models.generateContent({
-              model: 'gemini-4-hydrogen',
+              model: 'gemini-3.1-flash-lite',
               contents,
               config: {
-                responseMimeType: 'application/json',
-                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-                responseSchema: schema,
+                systemInstruction: transcribeInstruction,
               },
             }),
           1,
-          400
+          350
         );
       } catch (primaryErr) {
         if (!isTransientError(primaryErr)) throw primaryErr;
         response = await withRetry(
           () =>
             ai.models.generateContent({
-              model: 'gemini-3.1-flash-lite',
+              model: 'gemini-4-hydrogen',
               contents,
               config: {
-                responseMimeType: 'application/json',
-                responseSchema: schema,
+                systemInstruction: transcribeInstruction,
+                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
               },
             }),
           1,
@@ -498,14 +493,7 @@ async function createApp() {
         );
       }
 
-      let parsedText = '';
-      try {
-        const parsed = JSON.parse((response.text ?? '{}').trim()) as { transcript?: string };
-        parsedText = typeof parsed.transcript === 'string' ? parsed.transcript.trim() : '';
-      } catch {
-        parsedText = '';
-      }
-
+      const parsedText = (response.text ?? '').trim();
       const transcript = parsedText || liveTranscript;
       if (!transcript) {
         res.status(400).json({
@@ -521,84 +509,163 @@ async function createApp() {
     }
   });
 
-  app.post('/api/syncups/summarize', async (req: Request, res: Response) => {
+  app.post('/api/syncups/analyze-overall', async (req: Request, res: Response) => {
+    const wantsStream =
+      req.query.stream === '1' ||
+      Boolean((req.body as { stream?: boolean } | undefined)?.stream) ||
+      Boolean(req.headers.accept && req.headers.accept.includes('text/event-stream'));
+
+    const sendSseEvent = (event: string, payload: unknown) => {
+      if (!res.writableEnded) {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+      }
+    };
+
     try {
       const body = (req.body || {}) as {
-        title?: string;
-        date?: string;
-        creatorName?: string;
+        granularity?: 'day' | 'week';
+        analysisMode?: 'fast' | 'deep';
+        stream?: boolean;
+        startDate?: string;
+        endDate?: string;
+        periodLabel?: string;
+        totalActiveEmployees?: number;
         entries?: Array<{
-          participantName?: string;
+          employeeName?: string;
+          employeeId?: string;
+          date?: string;
           tasksText?: string;
-          updatedAt?: string;
         }>;
       };
 
-      const title = typeof body.title === 'string' ? body.title.trim().slice(0, 140) : 'Team Sync-Up';
-      const date =
-        typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date)
-          ? body.date
-          : new Date().toISOString().slice(0, 10);
+      const granularity: 'day' | 'week' = body.granularity === 'week' ? 'week' : 'day';
+      const analysisMode: 'fast' | 'deep' = body.analysisMode === 'deep' ? 'deep' : 'fast';
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const startDate =
+        typeof body.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.startDate)
+          ? body.startDate
+          : todayIso;
+      const endDate =
+        typeof body.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.endDate)
+          ? body.endDate
+          : startDate;
+      const periodLabel =
+        typeof body.periodLabel === 'string' && body.periodLabel.trim()
+          ? body.periodLabel.trim().slice(0, 120)
+          : granularity === 'day'
+            ? startDate
+            : `${startDate} to ${endDate}`;
+
       const rawEntries = Array.isArray(body.entries) ? body.entries : [];
       const cleanEntries = rawEntries
         .map((e) => ({
-          participantName: String(e.participantName || 'Team Member').trim().slice(0, 120),
-          tasksText: String(e.tasksText || '').trim().slice(0, 8000),
+          employeeName: String(e.employeeName || 'Employee').trim().slice(0, 120),
+          employeeId: String(e.employeeId || '').trim().slice(0, 40),
+          date:
+            typeof e.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.date)
+              ? e.date
+              : startDate,
+          // Compact excessive whitespace and trim verbose text to keep prompt tokens lean
+          tasksText: String(e.tasksText || '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 2500),
         }))
         .filter((e) => e.tasksText.length > 0)
-        .slice(0, 150);
+        .sort((a, b) =>
+          a.date !== b.date
+            ? b.date.localeCompare(a.date)
+            : a.employeeName.localeCompare(b.employeeName)
+        )
+        .slice(0, 400);
 
       if (cleanEntries.length === 0) {
         res.status(400).json({
-          error: 'At least one subordinate response is required to generate a summary report.',
+          error: `No employee sync-up records found for ${periodLabel}.`,
         });
         return;
       }
 
+      // Compute deterministic employee participation map so counts and IDs stay accurate
+      const empStatsMap = new Map<
+        string,
+        { employeeName: string; employeeId: string; dates: Set<string> }
+      >();
+      cleanEntries.forEach((e) => {
+        const key = `${e.employeeId}::${e.employeeName}`.toLowerCase();
+        const existing = empStatsMap.get(key);
+        if (existing) {
+          existing.dates.add(e.date);
+        } else {
+          empStatsMap.set(key, {
+            employeeName: e.employeeName,
+            employeeId: e.employeeId,
+            dates: new Set([e.date]),
+          });
+        }
+      });
+
+      const participatingCount = empStatsMap.size;
+      const totalActiveEmployees =
+        typeof body.totalActiveEmployees === 'number' && body.totalActiveEmployees > 0
+          ? Math.round(body.totalActiveEmployees)
+          : participatingCount;
+
       const ai = getGeminiClient();
 
       const prompt = [
-        `Sync-Up Session: "${title}"`,
-        `Date: ${date}`,
-        body.creatorName ? `Organizer: ${String(body.creatorName).trim().slice(0, 120)}` : '',
-        `Total Respondents: ${cleanEntries.length}`,
+        `Analysis Granularity: ${granularity === 'day' ? 'Day-Wise Overall Sync-Up Report' : 'Week-Wise Overall Sync-Up Report'}`,
+        `Period: ${periodLabel} (${startDate} to ${endDate})`,
+        `Participating Employees: ${participatingCount} of ${totalActiveEmployees} active employees`,
+        `Total Daily Sync-Up Records: ${cleanEntries.length}`,
         '',
-        'Submitted Team Updates:',
+        'Employee Daily Sync-Up Records:',
         ...cleanEntries.map(
           (entry, idx) =>
-            `${idx + 1}. ${entry.participantName}:\n"""\n${entry.tasksText}\n"""`
+            `${idx + 1}. [${entry.date}] ${entry.employeeName}${entry.employeeId ? ` (${entry.employeeId})` : ''}: ${entry.tasksText}`
         ),
-      ]
-        .filter(Boolean)
-        .join('\n');
+      ].join('\n');
 
       const systemInstruction =
-        'You are an engineering and operations team lead assistant summarizing daily sync-up records. ' +
-        'Analyze every submitted team update carefully and return a structured JSON report containing:\n' +
-        '1. "executiveSummary": A clear, cohesive 2-4 sentence overview of overall team progress, main deliverables achieved, and overall momentum.\n' +
-        '2. "perPersonDigests": One item per respondent summarizing their completed/ongoing tasks concisely ("summary"), bullet-free short phrases in "keyHighlights" (1-4 items), and "statusTone" ("On Track", "Needs Attention", or "Blocked").\n' +
-        '3. "blockers": Specific blockers, risks, delays, or dependencies explicitly mentioned (or [] if none were reported).\n' +
-        '4. "followUps": Concrete recommended next steps or follow-up actions inferred from the updates (1-5 concise items).\n' +
-        'Base every statement strictly on the submitted updates; do not fabricate work or blockers not present in the text.';
+        'You analyze employee daily sync-up updates for an operations admin and return a concise, accurate JSON report strictly grounded in the submitted text:\n' +
+        '1. "executiveSummary": Concise 2-4 sentence overview of overall team progress, completed milestones, and period health.\n' +
+        '2. "overallThemes": 2-5 short theme labels observed across employees.\n' +
+        '3. "perEmployeeSummaries": Exactly one item per participating employee (combining dates if weekly) with "employeeName", "employeeId", a concise 1-2 sentence "summary", 1-3 short "keyHighlights", "daysSubmitted" (integer), and "statusTone" ("On Track", "Needs Attention", or "Blocked").\n' +
+        '4. "blockers": Specific blockers/risks mentioned (include employee name in parentheses, or [] if none).\n' +
+        '5. "followUps": 1-5 concrete admin follow-up actions grounded strictly in the updates.\n' +
+        'Do not invent tasks, dates, or blockers.';
 
       const reportSchema = {
         type: Type.OBJECT,
         properties: {
           executiveSummary: { type: Type.STRING },
-          perPersonDigests: {
+          overallThemes: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          perEmployeeSummaries: {
             type: Type.ARRAY,
             items: {
               type: Type.OBJECT,
               properties: {
-                participantName: { type: Type.STRING },
+                employeeName: { type: Type.STRING },
+                employeeId: { type: Type.STRING },
                 summary: { type: Type.STRING },
                 keyHighlights: {
                   type: Type.ARRAY,
                   items: { type: Type.STRING },
                 },
                 statusTone: { type: Type.STRING },
+                daysSubmitted: { type: Type.INTEGER },
               },
-              required: ['participantName', 'summary', 'keyHighlights', 'statusTone'],
+              required: [
+                'employeeName',
+                'employeeId',
+                'summary',
+                'keyHighlights',
+                'statusTone',
+                'daysSubmitted',
+              ],
             },
           },
           blockers: {
@@ -610,93 +677,200 @@ async function createApp() {
             items: { type: Type.STRING },
           },
         },
-        required: ['executiveSummary', 'perPersonDigests', 'blockers', 'followUps'],
+        required: [
+          'executiveSummary',
+          'overallThemes',
+          'perEmployeeSummaries',
+          'blockers',
+          'followUps',
+        ],
       };
+
+      const primaryModel =
+        analysisMode === 'deep' ? 'gemini-4-hydrogen' : 'gemini-3.1-flash-lite';
+      const fallbackModel =
+        analysisMode === 'deep' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
+
+      const buildModelConfig = (modelName: string) =>
+        modelName === 'gemini-4-hydrogen'
+          ? {
+              systemInstruction,
+              responseMimeType: 'application/json',
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseSchema: reportSchema,
+            }
+          : {
+              systemInstruction,
+              responseMimeType: 'application/json',
+              responseSchema: reportSchema,
+            };
+
+      const buildReportObject = (rawText: string) => {
+        const raw = JSON.parse((rawText || '{}').trim()) as {
+          executiveSummary?: string;
+          overallThemes?: string[];
+          perEmployeeSummaries?: Array<{
+            employeeName?: string;
+            employeeId?: string;
+            summary?: string;
+            keyHighlights?: string[];
+            statusTone?: string;
+            daysSubmitted?: number;
+          }>;
+          blockers?: string[];
+          followUps?: string[];
+        };
+
+        const overallThemes = (Array.isArray(raw.overallThemes) ? raw.overallThemes : [])
+          .map((t) => String(t || '').trim().slice(0, 160))
+          .filter(Boolean)
+          .slice(0, 20);
+
+        const perEmployeeSummaries = (
+          Array.isArray(raw.perEmployeeSummaries) ? raw.perEmployeeSummaries : []
+        )
+          .slice(0, 150)
+          .map((d) => {
+            const empName = String(d.employeeName || 'Employee').trim().slice(0, 120);
+            const empId = String(d.employeeId || '').trim().slice(0, 40);
+            const lookupKey = `${empId}::${empName}`.toLowerCase();
+            const matchedStats = empStatsMap.get(lookupKey);
+            const computedDays = matchedStats
+              ? matchedStats.dates.size
+              : Math.max(1, Math.round(Number(d.daysSubmitted) || 1));
+
+            return {
+              employeeName: empName,
+              employeeId: empId || matchedStats?.employeeId || '',
+              summary: String(d.summary || '').trim().slice(0, 1500),
+              keyHighlights: (Array.isArray(d.keyHighlights) ? d.keyHighlights : [])
+                .map((h) => String(h || '').trim().slice(0, 240))
+                .filter(Boolean)
+                .slice(0, 6),
+              statusTone:
+                d.statusTone === 'Blocked' || d.statusTone === 'Needs Attention'
+                  ? d.statusTone
+                  : ('On Track' as const),
+              daysSubmitted: computedDays,
+            };
+          });
+
+        const blockers = (Array.isArray(raw.blockers) ? raw.blockers : [])
+          .map((b) => String(b || '').trim().slice(0, 400))
+          .filter(Boolean)
+          .slice(0, 80);
+
+        const followUps = (Array.isArray(raw.followUps) ? raw.followUps : [])
+          .map((f) => String(f || '').trim().slice(0, 400))
+          .filter(Boolean)
+          .slice(0, 80);
+
+        return {
+          executiveSummary: String(raw.executiveSummary || '').trim().slice(0, 6000),
+          overallThemes,
+          perEmployeeSummaries,
+          blockers,
+          followUps,
+          employeeCount: participatingCount,
+          entryCount: cleanEntries.length,
+          generatedAt: new Date().toISOString(),
+        };
+      };
+
+      if (wantsStream) {
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('Connection', 'keep-alive');
+        res.flushHeaders?.();
+
+        sendSseEvent('status', {
+          stage: 'connecting',
+          model: primaryModel,
+          entryCount: cleanEntries.length,
+          employeeCount: participatingCount,
+        });
+
+        const streamModel = async (modelName: string): Promise<string> => {
+          let fullText = '';
+          let lastEmitChars = 0;
+          const streamResp = await ai.models.generateContentStream({
+            model: modelName,
+            contents: prompt,
+            config: buildModelConfig(modelName),
+          });
+          for await (const chunk of streamResp) {
+            const delta = chunk.text || '';
+            if (delta) {
+              fullText += delta;
+              if (fullText.length - lastEmitChars >= 80) {
+                lastEmitChars = fullText.length;
+                sendSseEvent('progress', {
+                  stage: 'streaming',
+                  chars: fullText.length,
+                  model: modelName,
+                });
+              }
+            }
+          }
+          return fullText;
+        };
+
+        let rawText = '';
+        try {
+          rawText = await streamModel(primaryModel);
+        } catch (primaryErr) {
+          if (!isTransientError(primaryErr)) throw primaryErr;
+          sendSseEvent('status', {
+            stage: 'fallback',
+            model: fallbackModel,
+            entryCount: cleanEntries.length,
+            employeeCount: participatingCount,
+          });
+          rawText = await streamModel(fallbackModel);
+        }
+
+        const report = buildReportObject(rawText);
+        sendSseEvent('complete', { report });
+        res.end();
+        return;
+      }
 
       let response;
       try {
         response = await withRetry(
           () =>
             ai.models.generateContent({
-              model: 'gemini-4-hydrogen',
+              model: primaryModel,
               contents: prompt,
-              config: {
-                systemInstruction,
-                responseMimeType: 'application/json',
-                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-                responseSchema: reportSchema,
-              },
+              config: buildModelConfig(primaryModel),
             }),
           1,
-          400
+          350
         );
       } catch (primaryErr) {
         if (!isTransientError(primaryErr)) throw primaryErr;
         response = await withRetry(
           () =>
             ai.models.generateContent({
-              model: 'gemini-3.1-flash-lite',
+              model: fallbackModel,
               contents: prompt,
-              config: {
-                systemInstruction,
-                responseMimeType: 'application/json',
-                responseSchema: reportSchema,
-              },
+              config: buildModelConfig(fallbackModel),
             }),
           1,
           400
         );
       }
 
-      const raw = JSON.parse((response.text ?? '{}').trim()) as {
-        executiveSummary?: string;
-        perPersonDigests?: Array<{
-          participantName?: string;
-          summary?: string;
-          keyHighlights?: string[];
-          statusTone?: string;
-        }>;
-        blockers?: string[];
-        followUps?: string[];
-      };
-
-      const digests = (Array.isArray(raw.perPersonDigests) ? raw.perPersonDigests : [])
-        .slice(0, 150)
-        .map((d) => ({
-          participantName: String(d.participantName || 'Team Member').trim().slice(0, 120),
-          summary: String(d.summary || '').trim().slice(0, 1200),
-          keyHighlights: (Array.isArray(d.keyHighlights) ? d.keyHighlights : [])
-            .map((h) => String(h || '').trim().slice(0, 240))
-            .filter(Boolean)
-            .slice(0, 6),
-          statusTone:
-            d.statusTone === 'Blocked' || d.statusTone === 'Needs Attention'
-              ? d.statusTone
-              : 'On Track',
-        }));
-
-      const blockers = (Array.isArray(raw.blockers) ? raw.blockers : [])
-        .map((b) => String(b || '').trim().slice(0, 400))
-        .filter(Boolean)
-        .slice(0, 80);
-
-      const followUps = (Array.isArray(raw.followUps) ? raw.followUps : [])
-        .map((f) => String(f || '').trim().slice(0, 400))
-        .filter(Boolean)
-        .slice(0, 80);
-
       res.json({
-        report: {
-          executiveSummary: String(raw.executiveSummary || '').trim().slice(0, 6000),
-          perPersonDigests: digests,
-          blockers,
-          followUps,
-          generatedAt: new Date().toISOString(),
-          entryCount: cleanEntries.length,
-        },
+        report: buildReportObject(response.text ?? '{}'),
       });
     } catch (err) {
       const { status, message } = extractErrorDetails(err);
+      if (wantsStream && res.headersSent) {
+        sendSseEvent('error', { status, error: message });
+        res.end();
+        return;
+      }
       res.status(status).json({ error: message });
     }
   });
@@ -718,7 +892,7 @@ async function createApp() {
 
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
-    console.log(`WorkLog server running on http://0.0.0.0:${port}`);
+    console.log(`Worklogger AI server running on http://0.0.0.0:${port}`);
   });
 }
 

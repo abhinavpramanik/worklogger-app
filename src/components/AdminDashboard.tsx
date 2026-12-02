@@ -13,13 +13,15 @@ import {
   YAxis,
 } from 'recharts';
 import { eachDayOfInterval, format, startOfWeek, subDays } from 'date-fns';
-import { UserCheck, UserX, X } from 'lucide-react';
+import { CalendarDays, UserCheck, UserX, X } from 'lucide-react';
 import { TASK_STATUSES, UserProfile, WorkLog } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  formatDateLong,
   formatDateShort,
   formatDuration,
   formatDurationHrs,
+  getDayOfWeekName,
   getTodayInTimezone,
 } from '../lib/dateUtils';
 import { adminUpdateEmployeeStatus } from '../lib/firestoreService';
@@ -28,6 +30,8 @@ interface AdminDashboardProps {
   employees: UserProfile[];
   workLogs: WorkLog[];
   showEmployeesTableOnly?: boolean;
+  onInspectEmployeeWorkLogs?: (employeeUid: string) => void;
+  onInspectEmployeeSyncUps?: (employeeUid: string) => void;
 }
 
 const CHART_COLORS = ['#1D4ED8', '#0F766E', '#D97706', '#DC2626', '#64748B'];
@@ -36,6 +40,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   employees,
   workLogs,
   showEmployeesTableOnly = false,
+  onInspectEmployeeWorkLogs,
+  onInspectEmployeeSyncUps,
 }) => {
   const { settings } = useAuth();
   const today = getTodayInTimezone(settings.timezone);
@@ -190,8 +196,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       .filter((l) => l.date.startsWith(monthPrefix))
       .reduce((s, l) => s + l.actualMinutes, 0);
 
+    const dayGroupsMap = new Map<string, WorkLog[]>();
+    logs.forEach((l) => {
+      const existing = dayGroupsMap.get(l.date);
+      if (existing) existing.push(l);
+      else dayGroupsMap.set(l.date, [l]);
+    });
+    const dayGroups = Array.from(dayGroupsMap.entries())
+      .map(([date, dayLogs]) => ({ date, logs: dayLogs }))
+      .sort((a, b) => b.date.localeCompare(a.date));
+
     return {
       logs,
+      dayGroups,
       todayCount,
       weeklyMins,
       monthlyMins,
@@ -355,7 +372,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div>
             <h3 className="text-base font-semibold text-slate-900">Employee Activity Directory</h3>
             <p className="text-xs text-slate-500">
-              Click any employee row to view their profile, work logs, and hours summary.
+              Click any employee row to view their profile, day-wise work logs, and hours summary.
             </p>
           </div>
           <input
@@ -489,6 +506,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
 
             <div className="p-6 space-y-6">
+              {/* Quick Drilldown Actions */}
+              {(onInspectEmployeeWorkLogs || onInspectEmployeeSyncUps) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {onInspectEmployeeWorkLogs && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const uid = selectedEmployee.uid;
+                        setSelectedEmployee(null);
+                        onInspectEmployeeWorkLogs(uid);
+                      }}
+                      className="px-3.5 py-2 text-xs font-medium text-blue-700 bg-blue-50 rounded-lg hover:bg-blue-100"
+                    >
+                      Open Full Day-Wise Work Logs
+                    </button>
+                  )}
+                  {onInspectEmployeeSyncUps && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const uid = selectedEmployee.uid;
+                        setSelectedEmployee(null);
+                        onInspectEmployeeSyncUps(uid);
+                      }}
+                      className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
+                    >
+                      Open Day-Wise Sync-Ups
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* Daily / Weekly / Monthly Summary */}
               <div className="grid grid-cols-3 gap-4">
                 <div className="border border-slate-200 rounded-lg p-3.5">
@@ -511,29 +560,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
-              {/* Work Log History */}
+              {/* Day-Wise Work Log History (Date First, Then Work Logs of That Day) */}
               <div>
                 <h4 className="text-sm font-semibold text-slate-900 mb-3">
-                  Work Log History ({selectedEmployeeDetails.logs.length})
+                  Day-Wise Work Log History ({selectedEmployeeDetails.logs.length})
                 </h4>
-                {selectedEmployeeDetails.logs.length === 0 ? (
+                {selectedEmployeeDetails.dayGroups.length === 0 ? (
                   <p className="text-xs text-slate-500">No work logs recorded yet.</p>
                 ) : (
-                  <div className="border border-slate-200 rounded-lg divide-y divide-slate-200 max-h-80 overflow-y-auto">
-                    {selectedEmployeeDetails.logs.map((log) => (
-                      <div key={log.id} className="p-3 text-xs">
-                        <div className="flex items-center justify-between text-slate-500 mb-1">
-                          <span className="font-mono font-medium text-slate-800">
-                            {log.date} · {log.categoryName}
+                  <div className="space-y-3 max-h-[28rem] overflow-y-auto pr-1">
+                    {selectedEmployeeDetails.dayGroups.map((group) => (
+                      <div key={group.date} className="border border-slate-200 rounded-lg overflow-hidden">
+                        <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-900 flex items-center gap-1.5">
+                            <CalendarDays className="w-3.5 h-3.5 text-blue-700" />
+                            {getDayOfWeekName(group.date)}, {formatDateLong(group.date)}
                           </span>
-                          <span className="font-mono tabular-nums">
-                            {formatDurationHrs(log.actualMinutes)} · {log.status}
-                          </span>
+                          <span className="font-mono text-slate-500">{group.date}</span>
                         </div>
-                        <p className="text-sm font-medium text-slate-900">{log.tasks}</p>
-                        <p className="text-xs text-slate-600 mt-0.5">
-                          Outcome: {log.customOutcome || log.outcome || '-'}
-                        </p>
+                        <div className="divide-y divide-slate-200">
+                          {group.logs.map((log) => (
+                            <div key={log.id} className="p-3 text-xs">
+                              <div className="flex items-center justify-between text-slate-500 mb-1">
+                                <span className="font-medium text-slate-800">{log.categoryName}</span>
+                                <span className="font-mono tabular-nums">
+                                  {formatDurationHrs(log.actualMinutes)} · {log.status}
+                                </span>
+                              </div>
+                              <p className="text-sm font-medium text-slate-900">{log.tasks}</p>
+                              <p className="text-xs text-slate-600 mt-0.5">
+                                Outcome: {log.customOutcome || log.outcome || '-'}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     ))}
                   </div>

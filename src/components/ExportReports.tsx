@@ -122,13 +122,13 @@ export const ExportReports: React.FC<ExportReportsProps> = ({
 
   const filenamePrefix = useMemo(() => {
     if (!isAdminMode && userProfile) {
-      return `WorkLog_${userProfile.employeeId}`;
+      return `WorkloggerAI_${userProfile.employeeId}`;
     }
     if (effectiveEmpUid !== 'ALL') {
       const emp = employees.find((e) => e.uid === effectiveEmpUid);
-      if (emp) return `WorkLog_${emp.employeeId}`;
+      if (emp) return `WorkloggerAI_${emp.employeeId}`;
     }
-    return 'WorkLog_Organization_Report';
+    return 'WorkloggerAI_Organization_Report';
   }, [isAdminMode, userProfile, effectiveEmpUid, employees]);
 
   return (

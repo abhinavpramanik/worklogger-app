@@ -234,6 +234,7 @@ export type AppView =
   | 'admin-dashboard'
   | 'admin-employees'
   | 'admin-all-logs'
+  | 'admin-syncups'
   | 'admin-holidays'
   | 'admin-categories'
   | 'admin-reports'
@@ -250,43 +251,44 @@ export interface ParsedVoiceEntry {
   breakMinutes: number;
 }
 
-export type SyncUpStatus = 'open' | 'closed';
-
-export interface SyncUpPersonDigest {
-  participantName: string;
-  summary: string;
-  keyHighlights: string[];
-  statusTone: 'On Track' | 'Needs Attention' | 'Blocked';
-}
-
-export interface SyncUpAiReport {
-  executiveSummary: string;
-  perPersonDigests: SyncUpPersonDigest[];
-  blockers: string[];
-  followUps: string[];
-  generatedAt: string;
-  entryCount: number;
-}
-
-export interface SyncUp {
-  id: string;
-  title: string;
+export interface DailySyncUp {
+  id: string; // `${employeeUid}_${date}`
+  employeeUid: string;
+  employeeName: string;
+  employeeId: string;
   date: string; // YYYY-MM-DD
-  status: SyncUpStatus;
-  creatorUid: string;
-  creatorName: string;
-  aiReport?: SyncUpAiReport | null;
+  tasksText: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
 
-export interface SyncUpEntry {
-  id: string;
-  syncUpId: string;
-  deviceKey: string;
-  creatorUid: string;
-  participantName: string;
-  tasksText: string;
+export type SyncUpOverallGranularity = 'day' | 'week';
+
+export interface SyncUpEmployeeSummary {
+  employeeName: string;
+  employeeId: string;
+  summary: string;
+  keyHighlights: string[];
+  statusTone: 'On Track' | 'Needs Attention' | 'Blocked';
+  daysSubmitted: number;
+}
+
+export interface SyncUpOverallReport {
+  id: string; // `day_${YYYY-MM-DD}` or `week_${YYYY-MM-DD}`
+  granularity: SyncUpOverallGranularity;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  periodLabel: string;
+  executiveSummary: string;
+  overallThemes: string[];
+  perEmployeeSummaries: SyncUpEmployeeSummary[];
+  blockers: string[];
+  followUps: string[];
+  employeeCount: number;
+  entryCount: number;
+  generatedByUid: string;
+  generatedByName: string;
+  generatedAt: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

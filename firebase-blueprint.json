@@ -198,36 +198,61 @@
       },
       "required": ["organizationName", "timezone", "standardDailyMinutes", "requireEmailVerification", "updatedAt"]
     },
-    "SyncUp": {
-      "title": "SyncUp",
-      "description": "Team sync-up session created by an employee or admin with a shareable public submission link and optional persisted AI summary report.",
+    "DailySyncUp": {
+      "title": "DailySyncUp",
+      "description": "Authenticated daily voice/text sync-up update recorded by an employee for a specific date.",
       "type": "object",
       "properties": {
-        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "employeeUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "employeeId": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
-        "status": { "type": "string", "enum": ["open", "closed"] },
-        "creatorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "creatorName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "aiReport": { "type": "object" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["title", "date", "status", "creatorUid", "creatorName", "createdAt", "updatedAt"]
-    },
-    "SyncUpEntry": {
-      "title": "SyncUpEntry",
-      "description": "Daily progress update submitted by a subordinate via a sync-up link, keyed by device cookie ID for editing without login.",
-      "type": "object",
-      "properties": {
-        "syncUpId": { "type": "string", "minLength": 16, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "deviceKey": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "creatorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "participantName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "tasksText": { "type": "string", "minLength": 1, "maxLength": 8000 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["syncUpId", "deviceKey", "creatorUid", "participantName", "tasksText", "createdAt", "updatedAt"]
+      "required": ["employeeUid", "employeeName", "employeeId", "date", "tasksText", "createdAt", "updatedAt"]
+    },
+    "SyncUpOverallReport": {
+      "title": "SyncUpOverallReport",
+      "description": "Admin-generated AI day-wise or week-wise overall employee sync-up analysis report.",
+      "type": "object",
+      "properties": {
+        "granularity": { "type": "string", "enum": ["day", "week"] },
+        "startDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "endDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "periodLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "executiveSummary": { "type": "string", "maxLength": 6000 },
+        "overallThemes": { "type": "array" },
+        "perEmployeeSummaries": { "type": "array" },
+        "blockers": { "type": "array" },
+        "followUps": { "type": "array" },
+        "employeeCount": { "type": "number" },
+        "entryCount": { "type": "number" },
+        "generatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "generatedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "generatedAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "granularity",
+        "startDate",
+        "endDate",
+        "periodLabel",
+        "executiveSummary",
+        "overallThemes",
+        "perEmployeeSummaries",
+        "blockers",
+        "followUps",
+        "employeeCount",
+        "entryCount",
+        "generatedByUid",
+        "generatedByName",
+        "generatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -271,13 +296,13 @@
       "schema": { "$ref": "#/entities/AppSettings" },
       "description": "Global application settings."
     },
-    "/syncUps/{syncUpId}": {
-      "schema": { "$ref": "#/entities/SyncUp" },
-      "description": "Sync-Up sessions with shareable public links and AI summary reports."
+    "/dailySyncUps/{syncUpId}": {
+      "schema": { "$ref": "#/entities/DailySyncUp" },
+      "description": "Daily sync-up updates recorded by authenticated employees."
     },
-    "/syncUps/{syncUpId}/entries/{entryId}": {
-      "schema": { "$ref": "#/entities/SyncUpEntry" },
-      "description": "Subordinate text responses for a sync-up session."
+    "/syncUpReports/{reportId}": {
+      "schema": { "$ref": "#/entities/SyncUpOverallReport" },
+      "description": "Admin AI day-wise and week-wise overall sync-up analysis reports."
     }
   }
 }

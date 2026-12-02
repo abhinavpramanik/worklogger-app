@@ -1,6 +1,6 @@
-# WorkLog – Employee Work Log & Sync-Up Management System
+# Worklogger AI – Employee Work Log & Daily Sync-Up Management System
 
-WorkLog is a full-stack enterprise productivity and team reporting web application built with **React 19**, **TypeScript**, **Tailwind CSS v4**, **Express**, **Firebase (Auth & Cloud Firestore)**, and **Google Gemini** (`@google/genai`). It streamlines daily employee time & task logging through voice-first AI parsing, manages organization-wide reporting and holidays, and provides a zero-login **Sync-Up Record** portal for collecting and summarizing team updates.
+**Worklogger AI** is a full-stack enterprise productivity and team reporting web application built with **React 19**, **TypeScript**, **Tailwind CSS v4**, **Express**, **Firebase (Auth & Cloud Firestore)**, and **Google Gemini** (`@google/genai`). It enables authenticated employees to record structured daily work logs and voice-transcribed daily sync-ups, while giving Admins an organized **Employee → Day-Wise** drilldown and real-time streamed AI-powered **Day-Wise & Week-Wise Overall Sync-Up Reports**.
 
 ---
 
@@ -21,7 +21,8 @@ WorkLog is a full-stack enterprise productivity and team reporting web applicati
 
 ### 1. Voice-First Daily Work Logger
 - **Natural Voice Capture**: Employees select a date (defaults to today) and explicitly choose a work category (or custom category), then record spoken updates such as *"From 9:30 to 11:30 I finished the API validation, then from 12 to 2 I reviewed PRs."*
-- **Multi-Entry AI Parsing**: Audio (with browser speech-recognition fallback) is sent to `/api/worklogs/parse-voice`, which uses Gemini (`gemini-4-hydrogen` with `gemini-3.1-flash-lite` fallback) to return a clean transcript and split multiple time ranges into structured chronological entries.
+- **Low-Bitrate Mono Audio Compression**: Browser recording (`useVoiceRecorder`) captures mono voice audio (`24 kbps` Opus/WebM with echo cancellation and noise suppression) to minimize upload payloads while keeping speech clear.
+- **Multi-Entry AI Parsing**: Audio is sent to `/api/worklogs/parse-voice`, powered by **`gemini-3.1-flash-lite`** (with `gemini-4-hydrogen` automatic transient fallback), returning a clean verbatim transcript and splitting multiple time ranges into structured chronological entries.
 - **Review & Edit Modal**: A confirmation dialog (`VoiceConfirmModal`) lets users inspect, modify tasks, outcomes, statuses, time spans, and break minutes before saving to Firestore.
 - **Manual Form & Quick Entry Tools**: Supports full manual entry, automatic draft saving (`Draft` vs. `Submitted`), break/elapsed minute calculation, and duplicating past entries via **Copy Previous**.
 
@@ -29,31 +30,29 @@ WorkLog is a full-stack enterprise productivity and team reporting web applicati
 - Users can maintain independent **Task Presets** (with optional default category and planned minutes) and **Outcome Presets** in **My Presets** (`UserPresetsManager`).
 - Presets appear cleanly inside the Work Log form and voice context so recurring tasks and outcomes can be selected separately without mixing them.
 
-### 3. Sync-Up Record Module (Zero-Login Team Updates + AI Reports)
-- **Session Creation & Unique Links**: Any signed-in user (employee, admin, or super admin) can create a dated Sync-Up session and generate an unguessable 24-character shareable link (`/?syncup=<id>` or `/syncup/<id>`).
-- **No-Login Subordinate Window**: Opening the shared link loads `PublicSyncUpPortal` without requiring Firebase authentication.
-- **Cookie-Persisted Identity & Editability**: Subordinates enter their name once—remembered across visits via browser cookies (`worklog_syncup_name` and `worklog_syncup_device`)—so they can record, revisit, and edit their own plain-text daily update without seeing teammates' private responses.
-- **Prominent Voice Record & Transcribe**: Subordinates can either type directly or tap **Record & Transcribe** to dictate their daily progress via `/api/syncups/transcribe` and review/edit the text before clicking **Record Update**.
-- **Live Creator View & AI Executive Report**: Sync-Up creators receive real-time subordinate updates via Firestore `onSnapshot`, can open/close or delete sessions, and can generate a structured AI summary (`/api/syncups/summarize`) containing:
-  - **Executive Summary**
-  - **Per-Person Digest** (summary, key highlights, and status tone: *On Track*, *Needs Attention*, or *Blocked*)
-  - **Blockers & Risks**
-  - **Recommended Follow-Ups**
-- **Multi-Format Sync-Up Export**: Export reports and team responses to styled **Excel (`.xlsx`)** (two-sheet workbook: *Summary & Report* and *Team Responses*), **CSV**, or **Markdown**.
+### 3. Daily Sync-Up Recorder (Authenticated Subordinate-Only Capture)
+- **Authenticated Daily Capture**: Signed-in employees record and save one plain-text daily sync-up per date (`dailySyncUps/{employeeUid}_{date}`) and can edit or update their own entries at any time.
+- **Prominent Voice Record & Transcribe**: Employees can type directly or tap **Record & Transcribe** (`useVoiceRecorder` + `/api/syncups/transcribe`) to dictate their daily progress, review/edit the clean plain-text AI transcription, and click **Save Daily Sync-Up**.
+- **Day-Wise Personal History**: Displays the employee's saved daily sync-ups chronologically with the **date shown first**, followed by the sync-up text for that day.
 
 ### 4. Dashboards, History & Audit Trail
 - **Employee Dashboard**: Daily/weekly logged hours, submission status, quick actions, and upcoming holidays.
 - **Work Log History**: Searchable/filterable log history with edit history inspection (`auditLogs`) whenever a submitted log is revised.
 - **Holiday Calendar**: Organization-wide holiday schedule (*Public*, *Company*, *Special*, *Weekly*).
-- **Export Reports**: Styled Excel (`.xlsx` via `xlsx-js-style`) and CSV exports for individual employees or the entire organization.
+- **Export Reports**: Styled Excel (`.xlsx` via `xlsx-js-style`) and CSV exports (`WorkloggerAI_*`) for individual employees or the entire organization.
 
-### 5. Administration & Access Control
-- **Role Switching**: Admins and Super Admins have a clean `Employee | Admin` workspace switcher in the sidebar.
-- **Admin Views**:
-  - **Admin Dashboard**: Organization-wide analytics and KPIs powered by `recharts`, plus employee activation/deactivation and Super Admin role management.
-  - **All Work Logs**: Organization-wide work log inspection and filtering.
-  - **Work Categories & Holiday Management**: CRUD management for active categories and company holidays.
-  - **Organization Settings**: Configure organization name, default timezone (`Asia/Kolkata`), standard daily minutes, and email verification rules.
+### 5. Admin-Centric Drilldown & Streamed Overall AI Reports
+- **Role Switching**: Admins and Super Admins have an `Employee | Admin` workspace switcher in the sidebar.
+- **Employee → Day-Wise Work Logs (`AdminWorkLogs`)**: Admins browse the **List of Employees**, click any employee, and view their **Day-Wise Work Logs** grouped with the **date mentioned first**, followed by the tasks logged on that date and an **Inspect** audit history modal.
+- **Employee → Day-Wise Daily Sync-Ups (`AdminSyncUps`)**: Admins browse the **List of Employees** (with today's submission indicator and count), click any employee, and inspect their **Day-Wise Sync-Ups** with the **date mentioned first**, followed by that day's sync-up text.
+- **Overall AI Reports (Day-Wise & Week-Wise)** with **SSE Streaming & Analysis Modes**:
+  - Admins select **Day-Wise** or **Week-Wise (Mon–Sun)** and choose between **Fast Summary** (`gemini-3.1-flash-lite`, default low-latency) and **Deep Analysis** (`gemini-4-hydrogen` with `ThinkingLevel.LOW`).
+  - Live progress streams over Server-Sent Events (`/api/syncups/analyze-overall?stream=1`) and persists the structured report to `syncUpReports` without redundant pre-reads:
+    - **Executive Summary** & **Organization Focus Themes**
+    - **Per-Employee Digest** (summary, key highlights, days submitted, and status tone: *On Track*, *Needs Attention*, or *Blocked*)
+    - **Blockers & Risks** and **Recommended Follow-Ups**
+    - **Multi-Format Export**: Styled **Excel (`.xlsx`)**, **CSV**, and **Markdown** clipboard export.
+- **Admin Dashboard, Categories, Holidays & Settings**: Organization KPIs and `recharts` analytics, employee activation/deactivation, work category & holiday CRUD, and Super Admin settings.
 
 ---
 
@@ -63,8 +62,8 @@ WorkLog is a full-stack enterprise productivity and team reporting web applicati
 | :--- | :--- |
 | **Frontend UI** | React 19, TypeScript, Tailwind CSS v4 (`@tailwindcss/vite`), Lucide Icons, Motion, Recharts |
 | **Build & Tooling** | Vite 8, `tsx` (dev), Node.js 22 `--experimental-strip-types` (prod), ESLint |
-| **Backend Server** | Express (`server.ts`) serving Vite middleware in development, static `dist/` in production, and `/api/*` Gemini proxy routes |
-| **AI Services** | `@google/genai` (`gemini-4-hydrogen` with `ThinkingLevel.LOW`, `gemini-3.1-flash-lite` transient fallback) |
+| **Backend Server** | Express (`server.ts`) serving Vite middleware in development, static `dist/` in production, and `/api/*` Gemini proxy + SSE streaming routes |
+| **AI Services** | `@google/genai` (`gemini-3.1-flash-lite` primary low-latency voice/report engine; `gemini-4-hydrogen` with `ThinkingLevel.LOW` for Deep Analysis & fallback) |
 | **Database & Auth** | Firebase Authentication (Google Sign-In & Email/Password) + Cloud Firestore |
 | **Exports** | `xlsx` & `xlsx-js-style` (`.xlsx` workbooks), RFC-4180 CSV, Markdown clipboard export |
 | **Date & Timezone** | `date-fns`, `date-fns-tz` |
@@ -75,23 +74,22 @@ WorkLog is a full-stack enterprise productivity and team reporting web applicati
 
 ```text
 .
-├── server.ts                       # Express server + Gemini API routes + Vite/static serving
+├── server.ts                       # Express server + Gemini API routes (incl. SSE streaming) + Vite/static serving
 ├── firebase-applet-config.json     # Firebase client configuration & database ID
 ├── firebase-blueprint.json         # Firestore schema & collection blueprint (IR)
 ├── firestore.rules                 # Hardened Firestore security rules
 ├── eslint.config.mjs               # ESLint config incl. @firebase/eslint-plugin-security-rules
 ├── .env.example                    # Environment variable template (GEMINI_API_KEY, APP_URL)
-├── metadata.json                   # App metadata & microphone capability declaration
+├── metadata.json                   # Worklogger AI metadata & microphone capability declaration
 └── src/
-    ├── App.tsx                     # Root router (public sync-up route vs. auth gates & workspace)
+    ├── App.tsx                     # Root router (auth gates & employee/admin workspace)
     ├── types/index.ts              # Shared TypeScript interfaces, validation limits, admin helpers
     ├── contexts/AuthContext.tsx    # Auth state, user profile, presets, categories, holidays, notifications
-    ├── hooks/useVoiceRecorder.ts   # MediaRecorder + Web Speech API live caption hook
+    ├── hooks/useVoiceRecorder.ts   # Compressed 24 kbps mono MediaRecorder + Web Speech live preview hook
     ├── lib/
     │   ├── firebase.ts             # Firebase SDK init, connection test, structured error reporter
-    │   ├── firestoreService.ts     # CRUD, batch writes, Sync-Up queries & sanitization
+    │   ├── firestoreService.ts     # CRUD, batch writes, Daily Sync-Up & AI Report persistence
     │   ├── exportUtils.ts          # Styled Excel (.xlsx), CSV, and Markdown formatters
-    │   ├── cookies.ts              # Cookie persistence for Sync-Up participant name & device key
     │   ├── dateUtils.ts            # Timezone-aware date & duration utilities
     │   └── seedService.ts          # Initial categories & settings bootstrapper
     └── components/
@@ -103,12 +101,12 @@ WorkLog is a full-stack enterprise productivity and team reporting web applicati
         ├── VoiceConfirmModal.tsx   # Review/edit modal for AI-parsed multi-task entries
         ├── WorkLogHistory.tsx      # Personal log table, audit trail viewer, duplicate/delete
         ├── UserPresetsManager.tsx  # Separate Task & Outcome preset management
-        ├── SyncUpManager.tsx       # Sync-Up creator console, live team responses & AI report view
-        ├── PublicSyncUpPortal.tsx  # Zero-login subordinate portal with cookie memory & voice dictation
+        ├── DailySyncUpRecorder.tsx # Subordinate-only Daily Sync-Up voice/text recorder & history
         ├── HolidayCalendar.tsx     # Employee & Admin holiday calendar
         ├── ExportReports.tsx       # Individual & organization Excel/CSV report generator
         ├── AdminDashboard.tsx      # Organization analytics & user management
-        ├── AdminWorkLogs.tsx       # Admin organization-wide work log browser
+        ├── AdminWorkLogs.tsx       # Admin Employee -> Day-Wise work log browser
+        ├── AdminSyncUps.tsx        # Admin Employee -> Day-Wise sync-ups & streamed Day/Week AI Reports
         ├── AdminCategoriesOutcomes.tsx # Category CRUD management
         ├── ProfileSettings.tsx     # Profile & organization settings
         ├── CopyPreviousModal.tsx   # Duplicate previous work log picker
@@ -130,8 +128,8 @@ Defined in `firebase-blueprint.json` and enforced by `firestore.rules`:
 - `/auditLogs/{auditId}` — Immutable edit audit trail for submitted work logs.
 - `/notifications/{notificationId}` — User notifications.
 - `/settings/{settingId}` — Organization settings managed by Super Admins.
-- `/syncUps/{syncUpId}` — Sync-Up session metadata and persisted `aiReport`. Public `get` is permitted only by unguessable ID (`>= 16` chars); `list` and writes are scoped strictly to the creator (or admin for listing).
-- `/syncUps/{syncUpId}/entries/{entryId}` — Subordinate responses keyed by device cookie ID (`deviceKey`). Subordinates can `get`, `create`, and `update` only their own device-keyed entry while the Sync-Up status is `open`; creators query entries scoped with `where('creatorUid', '==', uid)`.
+- `/dailySyncUps/{syncUpId}` — Authenticated employee daily sync-up updates keyed deterministically by `${employeeUid}_${date}`; employees read/write only their own records, while Admins can inspect all employees' records.
+- `/syncUpReports/{reportId}` — Admin-only Day-Wise (`day_${YYYY-MM-DD}`) and Week-Wise (`week_${YYYY-MM-DD}`) overall AI analysis reports.
 
 ---
 
@@ -140,9 +138,9 @@ Defined in `firebase-blueprint.json` and enforced by `firestore.rules`:
 All AI calls run strictly server-side inside `server.ts` so `GEMINI_API_KEY` is never exposed to the browser:
 
 - `GET /api/health` — Server health check.
-- `POST /api/worklogs/parse-voice` — Accepts base64 audio (and/or live transcript), target date, selected category, and user presets; returns `{ transcript, entries[] }`.
-- `POST /api/syncups/transcribe` — Transcribes a subordinate's voice recording into clean plain English `{ transcript }`.
-- `POST /api/syncups/summarize` — Analyzes all team responses for a Sync-Up session and returns `{ report }` (`executiveSummary`, `perPersonDigests`, `blockers`, `followUps`, `generatedAt`, `entryCount`).
+- `POST /api/worklogs/parse-voice` — Accepts compressed base64 audio (plus optional caption hint), target date, selected category, and user presets; uses `gemini-3.1-flash-lite` (with `gemini-4-hydrogen` fallback) to return `{ transcript, entries[] }`.
+- `POST /api/syncups/transcribe` — Transcribes a subordinate's voice recording via `gemini-3.1-flash-lite` as clean plain text `{ transcript }`.
+- `POST /api/syncups/analyze-overall` — Analyzes compacted employee daily sync-ups for a day or week (`analysisMode: 'fast' | 'deep'`). Supports both JSON and real-time Server-Sent Events (`?stream=1` / `Accept: text/event-stream`) returning `{ report }` (`executiveSummary`, `overallThemes`, `perEmployeeSummaries`, `blockers`, `followUps`, `employeeCount`, `entryCount`, `generatedAt`).
 
 ---
 
@@ -194,14 +192,13 @@ npm start
 
 | Dimension | Assessment | Details |
 | :--- | :--- | :--- |
-| **Onboarding & Access** | **High** | Employees can sign in via Google or Email/Password; Sync-Up subordinates require **zero login** and only enter their name once via cookies. |
-| **Daily Input Effort** | **High** | Voice dictation parses multi-task narratives ("from 9 to 11...") into structured logs in one pass; separate Task/Outcome presets and Copy Previous further reduce repetitive typing. |
-| **Error Prevention & Control** | **High** | Explicit pre-record category selection prevents mis-categorization; the editable confirmation modal ensures AI-parsed entries are always reviewed before submission; Sync-Up updates remain editable while open. |
-| **Mobile & Desktop Ergonomics** | **High** | Responsive sidebar + mobile drawer; prominent `48px` touch targets on the shared Sync-Up **Record & Transcribe** and **Record Update** buttons; tabular numerals prevent layout jitter. |
-| **Reporting & Handoff** | **High** | One-click `.xlsx`, `.csv`, and Markdown exports plus AI executive digests turn raw daily text updates into manager-ready summaries in seconds. |
+| **Onboarding & Access** | **High** | Employees sign in once via Google or Email/Password; authenticated employee profiles automatically attach name & Employee ID to every daily work log and sync-up. |
+| **Daily Input Effort** | **High** | Compressed voice dictation parses multi-task narratives ("from 9 to 11...") in ~1–2 seconds; Daily Sync-Up **Record & Transcribe** captures daily updates effortlessly. |
+| **Admin Oversight & Drilldown** | **High** | Structured **Employees List → Day-Wise (Date First)** navigation for both Work Logs and Daily Sync-Ups eliminates flat-table clutter and preserves context per person and date. |
+| **Mobile & Desktop Ergonomics** | **High** | Responsive sidebar + mobile drawer; prominent `44px` touch targets on **Record & Transcribe** and **Save Daily Sync-Up** buttons; live SSE report progress feedback. |
+| **Reporting & Handoff** | **High** | One-click `.xlsx`, `.csv`, and Markdown exports plus fast/deep AI Day-Wise & Week-Wise executive digests turn raw employee updates into leadership-ready summaries. |
 
 **Usability Caveats:**
-- **Cookie-Bound Subordinate Identity**: Because subordinate Sync-Up sessions are login-free, switching browsers, using private/incognito mode, or clearing cookies generates a new device key and starts a new entry instead of editing the prior browser's entry.
 - **Browser Microphone Permissions**: Voice recording requires HTTPS (or `localhost`) and user microphone permission; text entry remains available as a full-featured fallback at all times.
 
 ---
@@ -210,17 +207,16 @@ npm start
 
 ### 1. Technical Feasibility — **Proven & Production-Ready**
 - Uses a single unified Node.js 22 + Express runtime (`server.ts`) that serves both the Vite/React SPA and server-side Gemini endpoints on port `3000`, simplifying container deployment (e.g., Cloud Run).
-- Audio capture relies on standard browser `MediaRecorder` (`audio/webm` / `audio/mp4`) with `SpeechRecognition` live-caption fallback and multimodal Gemini processing—requiring no external transcription infrastructure, FFmpeg pipelines, or dedicated WebSocket media servers.
+- Audio capture relies on standard browser `MediaRecorder` (`24 kbps` mono Opus/WebM/MP4) and multimodal Gemini processing—requiring no external transcription infrastructure or media servers.
 
 ### 2. Operational & Cost Feasibility — **Highly Favorable**
-- **Serverless Persistence**: Cloud Firestore eliminates database server administration and scales automatically with real-time `onSnapshot` listeners.
-- **Predictable AI Usage**: Voice parsing and Sync-Up summarization run on-demand per user action using `gemini-4-hydrogen` (`ThinkingLevel.LOW`) with automatic transient fallback to `gemini-3.1-flash-lite`, keeping latency and token consumption low.
-- **Scaling Consideration**: Firestore free-tier daily read/write quotas and Gemini RPM limits should be monitored if deployed to large teams (>100 concurrent daily users); upgrading to Firebase Blaze and paid Gemini quotas scales seamlessly without architectural changes.
+- **Serverless Persistence**: Cloud Firestore eliminates database server administration and scales automatically with real-time `onSnapshot` listeners and minimal redundant document reads.
+- **Fast & Cost-Efficient AI Usage**: Defaulting transcription, voice work-log extraction, and Fast Summary reports to `gemini-3.1-flash-lite` (zero thinking latency) keeps response times around ~1–2 seconds and token costs low, while Deep Analysis (`gemini-4-hydrogen`) remains available on demand.
+- **Scaling Consideration**: Firestore daily read/write quotas and Gemini RPM limits should be monitored for larger organizations (>100 daily active employees); upgrading to Firebase Blaze and paid Gemini quotas scales seamlessly.
 
-### 3. Security & Privacy Feasibility — **Strong with Clear Boundaries**
-- **Secret Isolation**: `GEMINI_API_KEY` stays strictly on the Express backend; no credentials are embedded in client bundles or source code.
-- **Data Isolation**: Strict Firestore rules (`firestore.rules`, validated with `@firebase/eslint-plugin-security-rules`) enforce field-level schema limits, role boundaries (`employee`, `admin`, `super_admin`), immutable audit trails, and creator-scoped Sync-Up queries.
-- **Shared-Link Threat Model**: Sync-Up links rely on 24-character random IDs (`>= 16` chars enforced in rules) and device-keyed document paths (`/syncUps/{id}/entries/{deviceKey}`), preventing unauthenticated visitors from listing teammates' submissions. For highly sensitive organizations, creators can close links immediately after standups or restrict sharing to authenticated links in a future iteration.
+### 3. Security & Privacy Feasibility — **Strong**
+- **Secret Isolation**: `GEMINI_API_KEY` stays strictly on the Express backend; no credentials are embedded in client bundles.
+- **Strict Authenticated Access**: Unauthenticated link sharing is completely disabled; every `dailySyncUps` record is tied to `request.auth.uid` and deterministic `${employeeUid}_${date}` keys, while `syncUpReports` and cross-employee reads are strictly restricted to verified Admins (`isAdmin()`).
 
 ### 4. Organizational Adoption Feasibility — **High**
-- Because subordinates do not need accounts or training to submit Sync-Up updates, teams can adopt the **Sync-Up Record** workflow immediately via Slack, Teams, or email links, while gradually onboarding core staff into full WorkLog tracking and Excel reporting.
+- Employees use one unified account for both daily Work Logs and Daily Sync-Ups, while Admins gain near-instant Day-Wise and Week-Wise AI intelligence across the entire workforce.

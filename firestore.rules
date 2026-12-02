@@ -227,44 +227,52 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
-    function isValidSyncUpReport(rep) {
-      return rep is map
-        && rep.keys().hasAll(['executiveSummary', 'perPersonDigests', 'blockers', 'followUps', 'generatedAt', 'entryCount'])
-        && rep.keys().hasOnly(['executiveSummary', 'perPersonDigests', 'blockers', 'followUps', 'generatedAt', 'entryCount'])
+    function isValidDailySyncUp(data) {
+      return data.keys().hasAll(['employeeUid', 'employeeName', 'employeeId', 'date', 'tasksText', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['employeeUid', 'employeeName', 'employeeId', 'date', 'tasksText', 'createdAt', 'updatedAt'])
+        && isValidId(data.employeeUid)
+        && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120
+        && data.employeeId is string && data.employeeId.size() >= 2 && data.employeeId.size() <= 40 && data.employeeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidDateString(data.date)
+        && data.tasksText is string && data.tasksText.size() >= 1 && data.tasksText.size() <= 8000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSyncUpOverallReport(rep) {
+      return rep.keys().hasAll([
+          'granularity', 'startDate', 'endDate', 'periodLabel', 'executiveSummary',
+          'overallThemes', 'perEmployeeSummaries', 'blockers', 'followUps',
+          'employeeCount', 'entryCount', 'generatedByUid', 'generatedByName', 'generatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && rep.keys().hasOnly([
+          'granularity', 'startDate', 'endDate', 'periodLabel', 'executiveSummary',
+          'overallThemes', 'perEmployeeSummaries', 'blockers', 'followUps',
+          'employeeCount', 'entryCount', 'generatedByUid', 'generatedByName', 'generatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && rep.granularity in ['day', 'week']
+        && isValidDateString(rep.startDate)
+        && isValidDateString(rep.endDate)
+        && rep.endDate >= rep.startDate
+        && rep.periodLabel is string && rep.periodLabel.size() >= 1 && rep.periodLabel.size() <= 120
         && rep.executiveSummary is string && rep.executiveSummary.size() <= 6000
-        && rep.perPersonDigests is list && rep.perPersonDigests.size() <= 150
-        && (rep.perPersonDigests.size() == 0 || rep.perPersonDigests[0] is map)
+        && rep.overallThemes is list && rep.overallThemes.size() <= 20
+        && (rep.overallThemes.size() == 0 || rep.overallThemes[0] is string)
+        && rep.perEmployeeSummaries is list && rep.perEmployeeSummaries.size() <= 150
+        && (rep.perEmployeeSummaries.size() == 0 || rep.perEmployeeSummaries[0] is map)
         && rep.blockers is list && rep.blockers.size() <= 80
         && (rep.blockers.size() == 0 || rep.blockers[0] is string)
         && rep.followUps is list && rep.followUps.size() <= 80
         && (rep.followUps.size() == 0 || rep.followUps[0] is string)
+        && rep.employeeCount is number && rep.employeeCount >= 0 && rep.employeeCount <= 500
+        && rep.entryCount is number && rep.entryCount >= 0 && rep.entryCount <= 2000
+        && isValidId(rep.generatedByUid)
+        && rep.generatedByName is string && rep.generatedByName.size() >= 1 && rep.generatedByName.size() <= 120
         && rep.generatedAt is string && rep.generatedAt.size() <= 60
-        && rep.entryCount is number && rep.entryCount >= 0 && rep.entryCount <= 500;
-    }
-
-    function isValidSyncUp(data) {
-      return data.keys().hasAll(['title', 'date', 'status', 'creatorUid', 'creatorName', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['title', 'date', 'status', 'creatorUid', 'creatorName', 'aiReport', 'createdAt', 'updatedAt'])
-        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
-        && isValidDateString(data.date)
-        && data.status in ['open', 'closed']
-        && isValidId(data.creatorUid)
-        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 120
-        && (!('aiReport' in data) || data.aiReport == null || isValidSyncUpReport(data.aiReport))
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidSyncUpEntry(data, syncUpId, entryId) {
-      return data.keys().hasAll(['syncUpId', 'deviceKey', 'creatorUid', 'participantName', 'tasksText', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['syncUpId', 'deviceKey', 'creatorUid', 'participantName', 'tasksText', 'createdAt', 'updatedAt'])
-        && isValidId(data.syncUpId) && data.syncUpId == syncUpId
-        && isValidId(data.deviceKey) && data.deviceKey == entryId && data.deviceKey.size() >= 16 && data.deviceKey.size() <= 64
-        && isValidId(data.creatorUid)
-        && data.participantName is string && data.participantName.size() >= 1 && data.participantName.size() <= 120
-        && data.tasksText is string && data.tasksText.size() >= 1 && data.tasksText.size() <= 8000
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && rep.createdAt is timestamp
+        && rep.updatedAt is timestamp;
     }
 
     // Collection: users
@@ -493,67 +501,56 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Collection: syncUps (public get by unguessable ID for share link; list/write scoped strictly to creator)
-    match /syncUps/{syncUpId} {
-      allow get: if isValidId(syncUpId) && syncUpId.size() >= 16;
-      allow list: if isVerified() && (existing().creatorUid == request.auth.uid || isAdmin());
+    // Collection: dailySyncUps (authenticated employees record/edit own daily sync-ups; admins can inspect all)
+    match /dailySyncUps/{syncUpId} {
+      allow get: if isValidId(syncUpId) && isVerified() && (
+        isAdmin() ||
+        (resource == null && syncUpId.size() == request.auth.uid.size() + 11 && syncUpId[0:request.auth.uid.size() + 1] == (request.auth.uid + '_')) ||
+        (resource != null && existing().employeeUid == request.auth.uid)
+      );
+      allow list: if isVerified() && (existing().employeeUid == request.auth.uid || isAdmin());
       allow create: if isValidId(syncUpId)
-        && syncUpId.size() >= 16
         && isActiveUser()
-        && isValidSyncUp(incoming())
-        && incoming().creatorUid == request.auth.uid
-        && incoming().status == 'open'
-        && !('aiReport' in incoming())
+        && isValidDailySyncUp(incoming())
+        && incoming().employeeUid == request.auth.uid
+        && syncUpId == (request.auth.uid + '_' + incoming().date)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(syncUpId)
         && isActiveUser()
-        && isValidSyncUp(incoming())
-        && existing().creatorUid == request.auth.uid
-        && incoming().creatorUid == existing().creatorUid
+        && isValidDailySyncUp(incoming())
+        && existing().employeeUid == request.auth.uid
+        && incoming().employeeUid == existing().employeeUid
+        && incoming().employeeId == existing().employeeId
+        && incoming().date == existing().date
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'date', 'status', 'aiReport', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['employeeName', 'tasksText', 'updatedAt']);
       allow delete: if isValidId(syncUpId)
         && isActiveUser()
-        && existing().creatorUid == request.auth.uid;
+        && existing().employeeUid == request.auth.uid;
+    }
 
-      // Subcollection: entries (subordinates read/write only their cookie-keyed doc when syncUp is open; creator lists all)
-      match /entries/{entryId} {
-        allow get: if isValidId(syncUpId)
-          && syncUpId.size() >= 16
-          && isValidId(entryId)
-          && entryId.size() >= 16;
-        allow list: if isVerified()
-          && (existing().creatorUid == request.auth.uid || isAdmin());
-        allow create: if isValidId(syncUpId)
-          && syncUpId.size() >= 16
-          && isValidId(entryId)
-          && entryId.size() >= 16
-          && isValidSyncUpEntry(incoming(), syncUpId, entryId)
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time
-          && exists(/databases/$(database)/documents/syncUps/$(syncUpId))
-          && get(/databases/$(database)/documents/syncUps/$(syncUpId)).data.status == 'open'
-          && incoming().creatorUid == get(/databases/$(database)/documents/syncUps/$(syncUpId)).data.creatorUid;
-        allow update: if isValidId(syncUpId)
-          && syncUpId.size() >= 16
-          && isValidId(entryId)
-          && entryId.size() >= 16
-          && isValidSyncUpEntry(incoming(), syncUpId, entryId)
-          && incoming().syncUpId == existing().syncUpId
-          && incoming().deviceKey == existing().deviceKey
-          && incoming().creatorUid == existing().creatorUid
-          && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['participantName', 'tasksText', 'updatedAt'])
-          && exists(/databases/$(database)/documents/syncUps/$(syncUpId))
-          && get(/databases/$(database)/documents/syncUps/$(syncUpId)).data.status == 'open';
-        allow delete: if isValidId(syncUpId)
-          && isValidId(entryId)
-          && isActiveUser()
-          && (existing().creatorUid == request.auth.uid || isAdmin());
-      }
+    // Collection: syncUpReports (admin-only AI day-wise and week-wise overall sync-up analysis reports)
+    match /syncUpReports/{reportId} {
+      allow get: if isValidId(reportId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(reportId)
+        && isAdmin()
+        && isValidSyncUpOverallReport(incoming())
+        && incoming().generatedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId)
+        && isAdmin()
+        && isValidSyncUpOverallReport(incoming())
+        && incoming().generatedByUid == request.auth.uid
+        && incoming().granularity == existing().granularity
+        && incoming().startDate == existing().startDate
+        && incoming().endDate == existing().endDate
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(reportId) && isAdmin();
     }
   }
 }

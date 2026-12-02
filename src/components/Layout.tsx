@@ -11,9 +11,10 @@ import {
   ListChecks,
   LogOut,
   Menu,
+  MessageSquareText,
+  Mic,
   PlusCircle,
   Settings,
-  Share2,
   Shield,
   User,
   Users,
@@ -40,7 +41,7 @@ const EMPLOYEE_NAV: NavItem[] = [
   { id: 'employee-dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'add-work-log', label: 'Add Work Log', icon: PlusCircle },
   { id: 'work-log-history', label: 'Work Log History', icon: History },
-  { id: 'sync-up-record', label: 'Sync-Up Record', icon: Share2 },
+  { id: 'sync-up-record', label: 'Daily Sync-Up', icon: Mic },
   { id: 'my-presets', label: 'My Presets', icon: BookmarkPlus },
   { id: 'holiday-calendar', label: 'Holiday Calendar', icon: CalendarDays },
   { id: 'export-reports', label: 'Export Reports', icon: FileSpreadsheet },
@@ -51,7 +52,7 @@ const ADMIN_NAV: NavItem[] = [
   { id: 'admin-dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'admin-employees', label: 'Employees', icon: Users },
   { id: 'admin-all-logs', label: 'All Work Logs', icon: ListChecks },
-  { id: 'sync-up-record', label: 'Sync-Up Record', icon: Share2 },
+  { id: 'admin-syncups', label: 'Daily Sync-Ups', icon: MessageSquareText },
   { id: 'admin-holidays', label: 'Holiday Management', icon: CalendarDays },
   { id: 'admin-categories', label: 'Categories', icon: FolderKanban },
   { id: 'admin-reports', label: 'Reports & Exports', icon: FileSpreadsheet },
@@ -63,13 +64,14 @@ const VIEW_TITLES: Record<AppView, string> = {
   'add-work-log': 'Work Log Entry',
   'work-log-history': 'Work Log History',
   'my-presets': 'My Task & Outcome Presets',
-  'sync-up-record': 'Sync-Up Record',
+  'sync-up-record': 'Daily Sync-Up',
   'holiday-calendar': 'Holiday Calendar',
   'export-reports': 'Export Reports',
   profile: 'My Profile',
   'admin-dashboard': 'Admin Overview',
   'admin-employees': 'Employees',
-  'admin-all-logs': 'All Work Logs',
+  'admin-all-logs': 'Employee Work Logs',
+  'admin-syncups': 'Daily Sync-Ups & AI Reports',
   'admin-holidays': 'Holiday Management',
   'admin-categories': 'Work Categories',
   'admin-reports': 'Organization Reports & Exports',
@@ -106,7 +108,7 @@ export const Layout: React.FC<LayoutProps> = ({
           <Clock className="w-4 h-4" />
         </div>
         <span className="text-lg font-bold tracking-tight text-slate-900 font-display truncate">
-          WorkLog
+          Worklogger AI
         </span>
       </div>
 

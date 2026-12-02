@@ -51,7 +51,7 @@ export async function ensureInitialDataSeeded(isAdminOrSuperAdmin: boolean, isSu
         if (!settingsSnap.exists()) {
           const batch = writeBatch(db);
           batch.set(settingsRef, {
-            organizationName: 'WorkLog Enterprise',
+            organizationName: 'Worklogger AI',
             timezone: DEFAULT_TIMEZONE,
             standardDailyMinutes: 480,
             requireEmailVerification: true,

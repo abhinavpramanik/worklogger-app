@@ -1,8 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { AppView, isEmailVerificationExempt, UserProfile, WorkLog } from './types';
+import {
+  AppView,
+  DailySyncUp,
+  isEmailVerificationExempt,
+  UserProfile,
+  WorkLog,
+} from './types';
 import { db, handleFirestoreError, OperationType } from './lib/firebase';
-import { sortWorkLogsDesc } from './lib/firestoreService';
+import { sortDailySyncUpsDesc, sortWorkLogsDesc } from './lib/firestoreService';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import {
@@ -23,17 +29,8 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { AdminWorkLogs } from './components/AdminWorkLogs';
 import { AdminCategoriesOutcomes } from './components/AdminCategoriesOutcomes';
 import { ProfileSettings } from './components/ProfileSettings';
-import { SyncUpManager } from './components/SyncUpManager';
-import { PublicSyncUpPortal } from './components/PublicSyncUpPortal';
-
-function getPublicSyncUpIdFromLocation(): string | null {
-  if (typeof window === 'undefined') return null;
-  const params = new URLSearchParams(window.location.search);
-  const queryId = (params.get('syncup') || '').trim();
-  if (queryId) return queryId;
-  const pathMatch = /^\/syncup\/([a-zA-Z0-9_-]{16,128})\/?$/.exec(window.location.pathname);
-  return pathMatch ? pathMatch[1] : null;
-}
+import { DailySyncUpRecorder } from './components/DailySyncUpRecorder';
+import { AdminSyncUps } from './components/AdminSyncUps';
 
 const AuthenticatedWorkspace: React.FC = () => {
   const { userProfile, categories, holidays } = useAuth();
@@ -50,6 +47,11 @@ const AuthenticatedWorkspace: React.FC = () => {
   // Admin organization-wide streams
   const [allEmployees, setAllEmployees] = useState<UserProfile[]>([]);
   const [allWorkLogs, setAllWorkLogs] = useState<WorkLog[]>([]);
+  const [allDailySyncUps, setAllDailySyncUps] = useState<DailySyncUp[]>([]);
+
+  // Optional employee drilldown focus from AdminDashboard
+  const [focusedLogEmployeeUid, setFocusedLogEmployeeUid] = useState<string | null>(null);
+  const [focusedSyncUpEmployeeUid, setFocusedSyncUpEmployeeUid] = useState<string | null>(null);
 
   // Work log form / copy state
   const [editingLog, setEditingLog] = useState<WorkLog | null>(null);
@@ -87,6 +89,7 @@ const AuthenticatedWorkspace: React.FC = () => {
     if (!userProfile || !isAdmin) {
       setAllEmployees([]);
       setAllWorkLogs([]);
+      setAllDailySyncUps([]);
       return;
     }
 
@@ -113,9 +116,22 @@ const AuthenticatedWorkspace: React.FC = () => {
       (error) => handleFirestoreError(error, OperationType.LIST, 'workLogs')
     );
 
+    const unsubAllSyncUps = onSnapshot(
+      collection(db, 'dailySyncUps'),
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<DailySyncUp, 'id'>),
+        }));
+        setAllDailySyncUps(sortDailySyncUpsDesc(list));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'dailySyncUps')
+    );
+
     return () => {
       unsubUsers();
       unsubAllLogs();
+      unsubAllSyncUps();
     };
   }, [userProfile, isAdmin]);
 
@@ -129,6 +145,8 @@ const AuthenticatedWorkspace: React.FC = () => {
       setCurrentView('employee-dashboard');
       return;
     }
+    if (view !== 'admin-all-logs') setFocusedLogEmployeeUid(null);
+    if (view !== 'admin-syncups') setFocusedSyncUpEmployeeUid(null);
     setCurrentView(view);
   };
 
@@ -148,6 +166,16 @@ const AuthenticatedWorkspace: React.FC = () => {
     setEditingLog(null);
     setCopiedFromLog(source);
     setCurrentView('add-work-log');
+  };
+
+  const handleInspectEmployeeWorkLogs = (employeeUid: string) => {
+    setFocusedLogEmployeeUid(employeeUid);
+    setCurrentView('admin-all-logs');
+  };
+
+  const handleInspectEmployeeSyncUps = (employeeUid: string) => {
+    setFocusedSyncUpEmployeeUid(employeeUid);
+    setCurrentView('admin-syncups');
   };
 
   const safeView: AppView =
@@ -206,7 +234,7 @@ const AuthenticatedWorkspace: React.FC = () => {
 
       {safeView === 'my-presets' && <UserPresetsManager />}
 
-      {safeView === 'sync-up-record' && <SyncUpManager />}
+      {safeView === 'sync-up-record' && <DailySyncUpRecorder />}
 
       {safeView === 'holiday-calendar' && <HolidayCalendar isAdminMode={false} />}
 
@@ -224,6 +252,8 @@ const AuthenticatedWorkspace: React.FC = () => {
         <AdminDashboard
           employees={allEmployees}
           workLogs={allWorkLogs}
+          onInspectEmployeeWorkLogs={handleInspectEmployeeWorkLogs}
+          onInspectEmployeeSyncUps={handleInspectEmployeeSyncUps}
         />
       )}
 
@@ -232,11 +262,27 @@ const AuthenticatedWorkspace: React.FC = () => {
           employees={allEmployees}
           workLogs={allWorkLogs}
           showEmployeesTableOnly
+          onInspectEmployeeWorkLogs={handleInspectEmployeeWorkLogs}
+          onInspectEmployeeSyncUps={handleInspectEmployeeSyncUps}
         />
       )}
 
       {safeView === 'admin-all-logs' && isAdmin && (
-        <AdminWorkLogs workLogs={allWorkLogs} />
+        <AdminWorkLogs
+          employees={allEmployees}
+          workLogs={allWorkLogs}
+          initialEmployeeUid={focusedLogEmployeeUid}
+          onClearInitialEmployee={() => setFocusedLogEmployeeUid(null)}
+        />
+      )}
+
+      {safeView === 'admin-syncups' && isAdmin && (
+        <AdminSyncUps
+          employees={allEmployees}
+          dailySyncUps={allDailySyncUps}
+          initialEmployeeUid={focusedSyncUpEmployeeUid}
+          onClearInitialEmployee={() => setFocusedSyncUpEmployeeUid(null)}
+        />
       )}
 
       {safeView === 'admin-holidays' && isAdmin && (
@@ -271,12 +317,7 @@ const AuthenticatedWorkspace: React.FC = () => {
 };
 
 const AppRouter: React.FC = () => {
-  const publicSyncUpId = getPublicSyncUpIdFromLocation();
   const { firebaseUser, userProfile, authReady, profileLoading, needsProfileSetup } = useAuth();
-
-  if (publicSyncUpId) {
-    return <PublicSyncUpPortal syncUpId={publicSyncUpId} />;
-  }
 
   if (!authReady || (firebaseUser && profileLoading)) {
     return (

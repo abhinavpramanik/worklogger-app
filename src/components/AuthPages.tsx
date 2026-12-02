@@ -228,11 +228,11 @@ export const AuthPages: React.FC = () => {
             <Clock className="w-5 h-5" />
           </div>
           <span className="text-2xl font-bold tracking-tight text-slate-900 font-display">
-            WorkLog
+            Worklogger AI
           </span>
         </div>
         <p className="mt-2 text-center text-sm text-slate-600">
-          Employee Work Log &amp; Leave Management System
+          Employee Work Log &amp; Daily Sync-Up Management System
         </p>
       </div>
 

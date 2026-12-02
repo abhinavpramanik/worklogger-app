@@ -33,7 +33,7 @@ interface AuthContextValue {
 
 const DEFAULT_SETTINGS: AppSettings = {
   id: 'app',
-  organizationName: 'WorkLog Enterprise',
+  organizationName: 'Worklogger AI',
   timezone: DEFAULT_TIMEZONE,
   standardDailyMinutes: 480,
   requireEmailVerification: true,

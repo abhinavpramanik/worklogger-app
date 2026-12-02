@@ -17,16 +17,14 @@ import {
   AppSettings,
   AuditLog,
   Category,
+  DailySyncUp,
   HolidayType,
   isBootstrappedAdminEmail,
   isEmailVerificationExempt,
   LeaveRequest,
   LeaveStatus,
   LeaveType,
-  SyncUp,
-  SyncUpAiReport,
-  SyncUpEntry,
-  SyncUpStatus,
+  SyncUpOverallReport,
   TaskStatus,
   UserPreset,
   UserProfile,
@@ -756,205 +754,144 @@ export function sortPresetsAsc(presets: UserPreset[]): UserPreset[] {
 }
 
 // ============================================================================
-// SYNC-UP RECORD MODULE
+// DAILY SYNC-UP MODULE (Subordinate-only daily capture + Admin AI reports)
 // ============================================================================
-function generateSyncUpId(length = 24): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  const bytes = new Uint8Array(length);
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < length; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
-  }
-  let out = '';
-  for (let i = 0; i < length; i++) {
-    out += chars[bytes[i] % chars.length];
-  }
-  return out;
-}
-
-export async function createSyncUp(params: {
-  title: string;
+export async function saveDailySyncUp(params: {
+  user: UserProfile;
   date: string;
-  creator: UserProfile;
-}): Promise<string> {
-  const syncUpId = generateSyncUpId(24);
-  const path = `syncUps/${syncUpId}`;
-  try {
-    await setDoc(doc(db, 'syncUps', syncUpId), {
-      title: clampString(params.title, VALIDATION_LIMITS.SYNCUP_TITLE_MAX),
-      date: clampString(params.date, 10),
-      status: 'open' as SyncUpStatus,
-      creatorUid: params.creator.uid,
-      creatorName: clampString(params.creator.fullName, VALIDATION_LIMITS.FULL_NAME_MAX) || 'Organizer',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return syncUpId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function updateSyncUpStatus(
-  syncUpId: string,
-  status: SyncUpStatus
-): Promise<void> {
-  const path = `syncUps/${syncUpId}`;
-  try {
-    await updateDoc(doc(db, 'syncUps', syncUpId), {
-      status,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function saveSyncUpAiReport(
-  syncUpId: string,
-  aiReport: SyncUpAiReport
-): Promise<void> {
-  const path = `syncUps/${syncUpId}`;
-  try {
-    const cleanReport: SyncUpAiReport = {
-      executiveSummary: clampString(aiReport.executiveSummary, 6000),
-      perPersonDigests: (aiReport.perPersonDigests || []).slice(0, 150).map((d) => ({
-        participantName: clampString(d.participantName, 120) || 'Team Member',
-        summary: clampString(d.summary, 1200),
-        keyHighlights: (d.keyHighlights || []).slice(0, 6).map((h) => clampString(h, 240)).filter(Boolean),
-        statusTone:
-          d.statusTone === 'Blocked' || d.statusTone === 'Needs Attention'
-            ? d.statusTone
-            : 'On Track',
-      })),
-      blockers: (aiReport.blockers || []).slice(0, 80).map((b) => clampString(b, 400)).filter(Boolean),
-      followUps: (aiReport.followUps || []).slice(0, 80).map((f) => clampString(f, 400)).filter(Boolean),
-      generatedAt: clampString(aiReport.generatedAt, 60),
-      entryCount: Math.max(0, Math.min(500, Math.round(aiReport.entryCount || 0))),
-    };
-
-    await updateDoc(doc(db, 'syncUps', syncUpId), {
-      aiReport: cleanReport,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function deleteSyncUp(syncUpId: string, creatorUid?: string): Promise<void> {
-  const path = `syncUps/${syncUpId}`;
-  const uid = creatorUid || auth.currentUser?.uid;
-  if (!uid) throw new Error('Not authenticated');
-  try {
-    const entriesSnap = await getDocs(
-      query(collection(db, 'syncUps', syncUpId, 'entries'), where('creatorUid', '==', uid))
-    );
-    const entryDocs = entriesSnap.docs;
-    if (entryDocs.length <= 450) {
-      const batch = writeBatch(db);
-      entryDocs.forEach((d) => {
-        batch.delete(d.ref);
-      });
-      batch.delete(doc(db, 'syncUps', syncUpId));
-      await batch.commit();
-    } else {
-      for (let i = 0; i < entryDocs.length; i += 450) {
-        const chunk = entryDocs.slice(i, i + 450);
-        const batch = writeBatch(db);
-        chunk.forEach((d) => {
-          batch.delete(d.ref);
-        });
-        await batch.commit();
-      }
-      await deleteDoc(doc(db, 'syncUps', syncUpId));
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
-export async function fetchSyncUpPublic(syncUpId: string): Promise<SyncUp | null> {
-  if (!/^[a-zA-Z0-9_-]{16,128}$/.test(syncUpId)) return null;
-  const path = `syncUps/${syncUpId}`;
-  try {
-    const snap = await getDoc(doc(db, 'syncUps', syncUpId));
-    if (!snap.exists()) return null;
-    return { id: snap.id, ...(snap.data() as Omit<SyncUp, 'id'>) };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
-  }
-}
-
-export async function fetchSyncUpEntryByDevice(
-  syncUpId: string,
-  deviceKey: string
-): Promise<SyncUpEntry | null> {
-  if (!/^[a-zA-Z0-9_-]{16,64}$/.test(deviceKey)) return null;
-  const path = `syncUps/${syncUpId}/entries/${deviceKey}`;
-  try {
-    const snap = await getDoc(doc(db, 'syncUps', syncUpId, 'entries', deviceKey));
-    if (!snap.exists()) return null;
-    return { id: snap.id, ...(snap.data() as Omit<SyncUpEntry, 'id'>) };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
-  }
-}
-
-export async function upsertSyncUpEntry(params: {
-  syncUp: SyncUp;
-  deviceKey: string;
-  participantName: string;
   tasksText: string;
-}): Promise<SyncUpEntry> {
-  const { syncUp, deviceKey, participantName, tasksText } = params;
-  const cleanName = clampString(participantName, VALIDATION_LIMITS.FULL_NAME_MAX);
+  isExisting?: boolean;
+}): Promise<string> {
+  const { user, date, tasksText, isExisting } = params;
+  const cleanDate = clampString(date, 10);
   const cleanTasks = (tasksText ?? '').trim().slice(0, VALIDATION_LIMITS.SYNCUP_TASKS_MAX);
-  const path = `syncUps/${syncUp.id}/entries/${deviceKey}`;
-  const entryRef = doc(db, 'syncUps', syncUp.id, 'entries', deviceKey);
+  const syncUpId = `${user.uid}_${cleanDate}`;
+  const path = `dailySyncUps/${syncUpId}`;
+  const ref = doc(db, 'dailySyncUps', syncUpId);
 
   try {
-    const existingSnap = await getDoc(entryRef);
-    if (existingSnap.exists()) {
-      await updateDoc(entryRef, {
-        participantName: cleanName,
+    let exists = isExisting;
+    if (exists === undefined) {
+      const snap = await getDoc(ref);
+      exists = snap.exists();
+    }
+
+    if (exists) {
+      await updateDoc(ref, {
+        employeeName: clampString(user.fullName, VALIDATION_LIMITS.FULL_NAME_MAX) || 'Employee',
         tasksText: cleanTasks,
         updatedAt: serverTimestamp(),
       });
     } else {
-      await setDoc(entryRef, {
-        syncUpId: syncUp.id,
-        deviceKey,
-        creatorUid: syncUp.creatorUid,
-        participantName: cleanName,
+      await setDoc(ref, {
+        employeeUid: user.uid,
+        employeeName: clampString(user.fullName, VALIDATION_LIMITS.FULL_NAME_MAX) || 'Employee',
+        employeeId: clampString(user.employeeId, VALIDATION_LIMITS.EMPLOYEE_ID_MAX),
+        date: cleanDate,
         tasksText: cleanTasks,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
-    const refreshed = await getDoc(entryRef);
-    if (refreshed.exists()) {
-      return { id: refreshed.id, ...(refreshed.data() as Omit<SyncUpEntry, 'id'>) };
-    }
-    return {
-      id: deviceKey,
-      syncUpId: syncUp.id,
-      deviceKey,
-      creatorUid: syncUp.creatorUid,
-      participantName: cleanName,
-      tasksText: cleanTasks,
-    };
+    return syncUpId;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
-export function sortSyncUpsDesc(items: SyncUp[]): SyncUp[] {
+export async function deleteDailySyncUp(syncUpId: string): Promise<void> {
+  const path = `dailySyncUps/${syncUpId}`;
+  try {
+    await deleteDoc(doc(db, 'dailySyncUps', syncUpId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function sortDailySyncUpsDesc(items: DailySyncUp[]): DailySyncUp[] {
   return [...items].sort((a, b) => {
     if (a.date !== b.date) return b.date.localeCompare(a.date);
-    return (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0);
+    return (b.updatedAt?.toMillis() ?? b.createdAt?.toMillis() ?? 0) -
+      (a.updatedAt?.toMillis() ?? a.createdAt?.toMillis() ?? 0);
   });
+}
+
+export async function saveSyncUpOverallReport(params: {
+  reportId: string;
+  report: Omit<SyncUpOverallReport, 'id' | 'createdAt' | 'updatedAt'>;
+  isExisting?: boolean;
+}): Promise<void> {
+  const { reportId, report, isExisting } = params;
+  const path = `syncUpReports/${reportId}`;
+  const ref = doc(db, 'syncUpReports', reportId);
+
+  const sanitized = {
+    granularity: report.granularity === 'week' ? 'week' : 'day',
+    startDate: clampString(report.startDate, 10),
+    endDate: clampString(report.endDate, 10),
+    periodLabel: clampString(report.periodLabel, 120),
+    executiveSummary: clampString(report.executiveSummary, 6000),
+    overallThemes: (report.overallThemes || [])
+      .slice(0, 20)
+      .map((t) => clampString(t, 160))
+      .filter(Boolean),
+    perEmployeeSummaries: (report.perEmployeeSummaries || []).slice(0, 150).map((item) => ({
+      employeeName: clampString(item.employeeName, 120) || 'Employee',
+      employeeId: clampString(item.employeeId, 40),
+      summary: clampString(item.summary, 1500),
+      keyHighlights: (item.keyHighlights || [])
+        .slice(0, 6)
+        .map((h) => clampString(h, 240))
+        .filter(Boolean),
+      statusTone:
+        item.statusTone === 'Blocked' || item.statusTone === 'Needs Attention'
+          ? item.statusTone
+          : 'On Track',
+      daysSubmitted: Math.max(1, Math.min(31, Math.round(item.daysSubmitted || 1))),
+    })),
+    blockers: (report.blockers || [])
+      .slice(0, 80)
+      .map((b) => clampString(b, 400))
+      .filter(Boolean),
+    followUps: (report.followUps || [])
+      .slice(0, 80)
+      .map((f) => clampString(f, 400))
+      .filter(Boolean),
+    employeeCount: Math.max(0, Math.min(500, Math.round(report.employeeCount || 0))),
+    entryCount: Math.max(0, Math.min(2000, Math.round(report.entryCount || 0))),
+    generatedByUid: clampString(report.generatedByUid, 128),
+    generatedByName: clampString(report.generatedByName, 120) || 'Admin',
+    generatedAt: clampString(report.generatedAt, 60),
+  };
+
+  try {
+    let exists = isExisting;
+    if (exists === undefined) {
+      const existingSnap = await getDoc(ref);
+      exists = existingSnap.exists();
+    }
+    if (exists) {
+      await updateDoc(ref, {
+        ...sanitized,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ...sanitized,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteSyncUpOverallReport(reportId: string): Promise<void> {
+  const path = `syncUpReports/${reportId}`;
+  try {
+    await deleteDoc(doc(db, 'syncUpReports', reportId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
