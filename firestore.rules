@@ -26,7 +26,8 @@ service cloud.firestore {
     function isVerified() {
       return isSignedIn() && (
         request.auth.token.email_verified == true ||
-        request.auth.token.email == 'abhinav@admin.com'
+        request.auth.token.email == 'abhinav@admin.com' ||
+        request.auth.token.email == 'varun@admin.com'
       );
     }
 
@@ -37,7 +38,8 @@ service cloud.firestore {
     function isBootstrappedSuperAdmin() {
       return isSignedIn() && (
         (request.auth.token.email_verified == true && request.auth.token.email == 'abhinavpramanikatwork@gmail.com') ||
-        request.auth.token.email == 'abhinav@admin.com'
+        request.auth.token.email == 'abhinav@admin.com' ||
+        request.auth.token.email == 'varun@admin.com'
       );
     }
 

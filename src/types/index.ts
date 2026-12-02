@@ -86,7 +86,13 @@ export const VALIDATION_LIMITS = {
 export const BOOTSTRAPPED_SUPER_ADMIN_EMAIL = 'abhinav@admin.com';
 export const BOOTSTRAPPED_SUPER_ADMIN_EMAILS = [
   'abhinav@admin.com',
+  'varun@admin.com',
   'abhinavpramanikatwork@gmail.com',
+] as const;
+
+export const CONSOLE_ADMIN_EMAILS = [
+  'abhinav@admin.com',
+  'varun@admin.com',
 ] as const;
 
 export function isBootstrappedAdminEmail(email?: string | null): boolean {
@@ -97,7 +103,7 @@ export function isBootstrappedAdminEmail(email?: string | null): boolean {
 
 export function isEmailVerificationExempt(email?: string | null): boolean {
   if (!email) return false;
-  return email.trim().toLowerCase() === 'abhinav@admin.com';
+  return (CONSOLE_ADMIN_EMAILS as readonly string[]).includes(email.trim().toLowerCase());
 }
 
 export const DEFAULT_TIMEZONE = 'Asia/Kolkata';

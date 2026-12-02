@@ -98,7 +98,7 @@ export const AuthPages: React.FC = () => {
         (code === 'auth/user-not-found' || code === 'auth/invalid-credential')
       ) {
         setError(
-          'Invalid password, or abhinav@admin.com has not been created yet in Firebase Console → Authentication → Users.'
+          `Invalid password, or ${email.trim().toLowerCase()} has not been created yet in Firebase Console → Authentication → Users.`
         );
       } else {
         setError(formatAuthError(err));

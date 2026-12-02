@@ -160,10 +160,14 @@ APP_URL="http://localhost:3000"
 
 ### Firebase Authentication Setup
 - **Google Sign-In**: Enabled by default via `signInWithPopup`.
-- **Admin Email/Password Account (`abhinav@admin.com`)**:
+- **Super Admin Email/Password Accounts (`abhinav@admin.com`, `varun@admin.com`)**:
   1. In **Firebase Console → Authentication → Sign-in method**, enable **Email/Password**.
-  2. In **Firebase Console → Authentication → Users**, add the admin user (`abhinav@admin.com`) with your chosen password.
-  3. Public self-registration blocks `abhinav@admin.com` so only the account created in Firebase Console can sign in with it.
+  2. In **Firebase Console → Authentication → Users**, add the super admin account (`abhinav@admin.com` or `varun@admin.com`) with your chosen password.
+  3. Public self-registration blocks these bootstrapped admin emails so only accounts created in Firebase Console can sign in with them.
+- **Adding & Removing Admins**:
+  1. Have the user sign in once (Google Sign-In or Create Account) and complete their employee profile.
+  2. As a **Super Admin**, switch to the **Admin** workspace and open **Settings → Role & Administrator Management**.
+  3. Change the user's **Role** dropdown to **Admin** (or **Super Admin**) to grant access, or change it back to **Employee** (or set **Account Status** to **Inactive**) to remove access.
 
 ### Commands
 ```bash
