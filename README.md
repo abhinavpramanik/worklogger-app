@@ -1,5 +1,7 @@
 # Worklogger AI – Employee Work Log & Daily Sync-Up Management System
 
+**Live Deployment:** [https://worklogger-app.vercel.app/](https://worklogger-app.vercel.app/)
+
 **Worklogger AI** is a full-stack enterprise productivity and team reporting web application built with **React 19**, **TypeScript**, **Tailwind CSS v4**, **Express**, **Firebase (Auth & Cloud Firestore)**, and **Google Gemini** (`@google/genai`). It enables authenticated employees to record structured daily work logs and voice-transcribed daily sync-ups, while giving Admins an organized **Employee → Day-Wise** drilldown and real-time streamed AI-powered **Day-Wise & Week-Wise Overall Sync-Up Reports**.
 
 ---
