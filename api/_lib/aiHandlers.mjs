@@ -1,17 +1,4 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import type { IncomingMessage, ServerResponse } from 'http';
-
-export interface ApiRequest extends IncomingMessage {
-  method?: string;
-  body?: unknown;
-  query?: Record<string, string | string[] | undefined>;
-}
-
-export interface ApiResponse extends ServerResponse {
-  status?: (code: number) => ApiResponse;
-  json?: (payload: unknown) => ApiResponse | void;
-  send?: (payload: unknown) => ApiResponse | void;
-}
 
 const ALLOWED_STATUSES = [
   'Not Started',
@@ -19,36 +6,12 @@ const ALLOWED_STATUSES = [
   'Completed',
   'Blocked',
   'On Hold',
-] as const;
+];
 
-type AllowedStatus = (typeof ALLOWED_STATUSES)[number];
-
-interface ParsedVoiceEntry {
-  categoryName: string;
-  tasks: string;
-  outcome: string;
-  status: AllowedStatus;
-  startTime: string;
-  endTime: string;
-  plannedMinutes: number;
-  breakMinutes: number;
-}
-
-interface ParseVoiceBody {
-  audioBase64?: string;
-  mimeType?: string;
-  liveTranscript?: string;
-  date?: string;
-  selectedCategory?: string;
-  categories?: string[];
-  taskPresets?: Array<{ text: string; categoryName: string; plannedMinutes: number }>;
-  outcomePresets?: Array<{ text: string; categoryName: string }>;
-}
-
-function sendJson(res: ApiResponse, statusCode: number, payload: unknown): void {
+function sendJson(res, statusCode, payload) {
   if (typeof res.status === 'function' && typeof res.json === 'function') {
     const withStatus = res.status(statusCode);
-    if (typeof withStatus.json === 'function') {
+    if (withStatus && typeof withStatus.json === 'function') {
       withStatus.json(payload);
       return;
     }
@@ -58,45 +21,45 @@ function sendJson(res: ApiResponse, statusCode: number, payload: unknown): void 
   res.end(JSON.stringify(payload));
 }
 
-async function readJsonBody<T extends Record<string, unknown>>(req: ApiRequest): Promise<T> {
+async function readJsonBody(req) {
   if (req.body !== undefined && req.body !== null) {
     if (typeof req.body === 'string') {
       try {
-        return (JSON.parse(req.body) || {}) as T;
+        return JSON.parse(req.body) || {};
       } catch {
-        return {} as T;
+        return {};
       }
     }
     if (Buffer.isBuffer(req.body)) {
       try {
-        return (JSON.parse(req.body.toString('utf8')) || {}) as T;
+        return JSON.parse(req.body.toString('utf8')) || {};
       } catch {
-        return {} as T;
+        return {};
       }
     }
     if (typeof req.body === 'object') {
-      return req.body as T;
+      return req.body;
     }
   }
 
   if (req.readableEnded) {
-    return {} as T;
+    return {};
   }
 
-  const chunks: Buffer[] = [];
+  const chunks = [];
   for await (const chunk of req) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
   }
   const raw = Buffer.concat(chunks).toString('utf8').trim();
-  if (!raw) return {} as T;
+  if (!raw) return {};
   try {
-    return (JSON.parse(raw) || {}) as T;
+    return JSON.parse(raw) || {};
   } catch {
-    return {} as T;
+    return {};
   }
 }
 
-function getQueryParam(req: ApiRequest, key: string): string {
+function getQueryParam(req, key) {
   const fromQuery = req.query?.[key];
   if (Array.isArray(fromQuery)) return fromQuery[0] || '';
   if (typeof fromQuery === 'string') return fromQuery;
@@ -111,7 +74,7 @@ function getQueryParam(req: ApiRequest, key: string): string {
   return '';
 }
 
-function getGeminiClient(): GoogleGenAI {
+function getGeminiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY_MISSING');
@@ -126,13 +89,13 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
-function normalizeMimeType(rawMime?: string): string {
+function normalizeMimeType(rawMime) {
   const base = (rawMime || 'audio/webm').split(';')[0].trim().toLowerCase();
   if (base.startsWith('audio/')) return base;
   return 'audio/webm';
 }
 
-function normalizeTimeHHmm(raw?: string): string {
+function normalizeTimeHHmm(raw) {
   if (!raw || typeof raw !== 'string') return '';
   const trimmed = raw.trim();
   const match24 = /^(\d{1,2}):(\d{2})$/.exec(trimmed);
@@ -146,7 +109,7 @@ function normalizeTimeHHmm(raw?: string): string {
   return '';
 }
 
-function computeElapsedMinutes(startTime: string, endTime: string): number {
+function computeElapsedMinutes(startTime, endTime) {
   if (!startTime || !endTime) return 0;
   const [sh, sm] = startTime.split(':').map(Number);
   const [eh, em] = endTime.split(':').map(Number);
@@ -155,22 +118,22 @@ function computeElapsedMinutes(startTime: string, endTime: string): number {
   return Math.max(0, Math.min(1440, diff));
 }
 
-function parseUpstreamMessage(rawMsg: string): string {
+function parseUpstreamMessage(rawMsg) {
   try {
-    const parsed = JSON.parse(rawMsg) as { error?: { message?: string }; message?: string };
+    const parsed = JSON.parse(rawMsg);
     return parsed?.error?.message || parsed?.message || rawMsg;
   } catch {
     return rawMsg;
   }
 }
 
-function isTransientError(err: unknown): boolean {
+function isTransientError(err) {
   const rawMsg = err instanceof Error ? err.message : String(err);
   return /503|UNAVAILABLE|429|RESOURCE_EXHAUSTED|ECONNRESET|ETIMEDOUT/i.test(rawMsg);
 }
 
-async function withRetry<T>(fn: () => Promise<T>, retries = 2, baseDelayMs = 600): Promise<T> {
-  let lastErr: unknown;
+async function withRetry(fn, retries = 2, baseDelayMs = 600) {
+  let lastErr;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       return await fn();
@@ -186,7 +149,7 @@ async function withRetry<T>(fn: () => Promise<T>, retries = 2, baseDelayMs = 600
   throw lastErr;
 }
 
-function extractErrorDetails(err: unknown): { status: number; message: string } {
+function extractErrorDetails(err) {
   const rawMsg = err instanceof Error ? err.message : String(err);
   if (rawMsg === 'GEMINI_API_KEY_MISSING') {
     return {
@@ -220,11 +183,11 @@ function extractErrorDetails(err: unknown): { status: number; message: string } 
   };
 }
 
-export function handleHealth(_req: ApiRequest, res: ApiResponse): void {
+export function handleHealth(_req, res) {
   sendJson(res, 200, { ok: true });
 }
 
-export async function handleParseVoiceWorkLog(req: ApiRequest, res: ApiResponse): Promise<void> {
+export async function handleParseVoiceWorkLog(req, res) {
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
     res.end();
@@ -236,7 +199,7 @@ export async function handleParseVoiceWorkLog(req: ApiRequest, res: ApiResponse)
   }
 
   try {
-    const body = await readJsonBody<ParseVoiceBody & Record<string, unknown>>(req);
+    const body = await readJsonBody(req);
     const ai = getGeminiClient();
 
     const targetDate =
@@ -400,12 +363,9 @@ export async function handleParseVoiceWorkLog(req: ApiRequest, res: ApiResponse)
     }
 
     const rawJson = (parseResponse.text ?? '{}').trim();
-    let parsed: { transcript?: string; entries?: Array<Partial<ParsedVoiceEntry>> } = {};
+    let parsed = {};
     try {
-      parsed = JSON.parse(rawJson) as {
-        transcript?: string;
-        entries?: Array<Partial<ParsedVoiceEntry>>;
-      };
+      parsed = JSON.parse(rawJson);
     } catch {
       parsed = {};
     }
@@ -424,8 +384,8 @@ export async function handleParseVoiceWorkLog(req: ApiRequest, res: ApiResponse)
     const rawEntries = Array.isArray(parsed.entries) ? parsed.entries : [];
     const defaultCategory = categories[0] || 'General';
 
-    const entries: ParsedVoiceEntry[] = rawEntries
-      .map((item): ParsedVoiceEntry => {
+    const entries = rawEntries
+      .map((item) => {
         const startTime = normalizeTimeHHmm(item.startTime);
         const endTime = normalizeTimeHHmm(item.endTime);
         const elapsed = computeElapsedMinutes(startTime, endTime);
@@ -440,10 +400,8 @@ export async function handleParseVoiceWorkLog(req: ApiRequest, res: ApiResponse)
         );
 
         const statusCandidate = String(item.status || 'Completed');
-        const status: AllowedStatus = (ALLOWED_STATUSES as readonly string[]).includes(
-          statusCandidate
-        )
-          ? (statusCandidate as AllowedStatus)
+        const status = ALLOWED_STATUSES.includes(statusCandidate)
+          ? statusCandidate
           : 'Completed';
 
         const cleanTask = String(item.tasks || '').trim().slice(0, 4000);
@@ -488,7 +446,7 @@ export async function handleParseVoiceWorkLog(req: ApiRequest, res: ApiResponse)
   }
 }
 
-export async function handleTranscribeSyncUp(req: ApiRequest, res: ApiResponse): Promise<void> {
+export async function handleTranscribeSyncUp(req, res) {
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
     res.end();
@@ -500,11 +458,7 @@ export async function handleTranscribeSyncUp(req: ApiRequest, res: ApiResponse):
   }
 
   try {
-    const body = await readJsonBody<{
-      audioBase64?: string;
-      mimeType?: string;
-      liveTranscript?: string;
-    }>(req);
+    const body = await readJsonBody(req);
 
     const liveTranscript =
       typeof body.liveTranscript === 'string' ? body.liveTranscript.trim() : '';
@@ -595,10 +549,7 @@ export async function handleTranscribeSyncUp(req: ApiRequest, res: ApiResponse):
   }
 }
 
-export async function handleAnalyzeOverallSyncUps(
-  req: ApiRequest,
-  res: ApiResponse
-): Promise<void> {
+export async function handleAnalyzeOverallSyncUps(req, res) {
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
     res.end();
@@ -615,35 +566,21 @@ export async function handleAnalyzeOverallSyncUps(
       typeof req.headers.accept === 'string' && req.headers.accept.includes('text/event-stream')
     );
 
-  const sendSseEvent = (event: string, payload: unknown) => {
+  const sendSseEvent = (event, payload) => {
     if (!res.writableEnded) {
       res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
     }
   };
 
   try {
-    const body = await readJsonBody<{
-      granularity?: 'day' | 'week';
-      analysisMode?: 'fast' | 'deep';
-      stream?: boolean;
-      startDate?: string;
-      endDate?: string;
-      periodLabel?: string;
-      totalActiveEmployees?: number;
-      entries?: Array<{
-        employeeName?: string;
-        employeeId?: string;
-        date?: string;
-        tasksText?: string;
-      }>;
-    }>(req);
+    const body = await readJsonBody(req);
 
     if (body.stream) {
       wantsStream = true;
     }
 
-    const granularity: 'day' | 'week' = body.granularity === 'week' ? 'week' : 'day';
-    const analysisMode: 'fast' | 'deep' = body.analysisMode === 'deep' ? 'deep' : 'fast';
+    const granularity = body.granularity === 'week' ? 'week' : 'day';
+    const analysisMode = body.analysisMode === 'deep' ? 'deep' : 'fast';
     const todayIso = new Date().toISOString().slice(0, 10);
     const startDate =
       typeof body.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.startDate)
@@ -689,10 +626,7 @@ export async function handleAnalyzeOverallSyncUps(
       return;
     }
 
-    const empStatsMap = new Map<
-      string,
-      { employeeName: string; employeeId: string; dates: Set<string> }
-    >();
+    const empStatsMap = new Map();
     cleanEntries.forEach((e) => {
       const key = `${e.employeeId}::${e.employeeName}`.toLowerCase();
       const existing = empStatsMap.get(key);
@@ -791,7 +725,7 @@ export async function handleAnalyzeOverallSyncUps(
     const primaryModel = analysisMode === 'deep' ? 'gemini-4-hydrogen' : 'gemini-3.1-flash-lite';
     const fallbackModel = analysisMode === 'deep' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
 
-    const buildModelConfig = (modelName: string) =>
+    const buildModelConfig = (modelName) =>
       modelName === 'gemini-4-hydrogen'
         ? {
             systemInstruction,
@@ -805,21 +739,8 @@ export async function handleAnalyzeOverallSyncUps(
             responseSchema: reportSchema,
           };
 
-    const buildReportObject = (rawText: string) => {
-      const raw = JSON.parse((rawText || '{}').trim()) as {
-        executiveSummary?: string;
-        overallThemes?: string[];
-        perEmployeeSummaries?: Array<{
-          employeeName?: string;
-          employeeId?: string;
-          summary?: string;
-          keyHighlights?: string[];
-          statusTone?: string;
-          daysSubmitted?: number;
-        }>;
-        blockers?: string[];
-        followUps?: string[];
-      };
+    const buildReportObject = (rawText) => {
+      const raw = JSON.parse((rawText || '{}').trim());
 
       const overallThemes = (Array.isArray(raw.overallThemes) ? raw.overallThemes : [])
         .map((t) => String(t || '').trim().slice(0, 160))
@@ -850,7 +771,7 @@ export async function handleAnalyzeOverallSyncUps(
             statusTone:
               d.statusTone === 'Blocked' || d.statusTone === 'Needs Attention'
                 ? d.statusTone
-                : ('On Track' as const),
+                : 'On Track',
             daysSubmitted: computedDays,
           };
         });
@@ -892,7 +813,7 @@ export async function handleAnalyzeOverallSyncUps(
         employeeCount: participatingCount,
       });
 
-      const streamModel = async (modelName: string): Promise<string> => {
+      const streamModel = async (modelName) => {
         let fullText = '';
         let lastEmitChars = 0;
         const streamResp = await ai.models.generateContentStream({

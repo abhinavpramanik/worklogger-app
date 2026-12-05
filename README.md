@@ -77,7 +77,7 @@
 ```text
 .
 ├── api/
-│   ├── _lib/aiHandlers.ts          # Shared Gemini & health handlers (Vercel + Express)
+│   ├── _lib/aiHandlers.mjs         # Shared Gemini handlers (Vercel ESM + Express)
 │   ├── health.ts                   # Vercel Serverless Function: GET /api/health
 │   ├── worklogs/parse-voice.ts     # Vercel Serverless Function: POST /api/worklogs/parse-voice
 │   └── syncups/

@@ -7,9 +7,7 @@ import {
   handleHealth,
   handleParseVoiceWorkLog,
   handleTranscribeSyncUp,
-  type ApiRequest,
-  type ApiResponse,
-} from './api/_lib/aiHandlers.ts';
+} from './api/_lib/aiHandlers.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -19,19 +17,19 @@ async function createApp() {
   app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (req: Request, res: Response) => {
-    handleHealth(req as unknown as ApiRequest, res as unknown as ApiResponse);
+    handleHealth(req, res);
   });
 
   app.post('/api/worklogs/parse-voice', (req: Request, res: Response) => {
-    void handleParseVoiceWorkLog(req as unknown as ApiRequest, res as unknown as ApiResponse);
+    void handleParseVoiceWorkLog(req, res);
   });
 
   app.post('/api/syncups/transcribe', (req: Request, res: Response) => {
-    void handleTranscribeSyncUp(req as unknown as ApiRequest, res as unknown as ApiResponse);
+    void handleTranscribeSyncUp(req, res);
   });
 
   app.post('/api/syncups/analyze-overall', (req: Request, res: Response) => {
-    void handleAnalyzeOverallSyncUps(req as unknown as ApiRequest, res as unknown as ApiResponse);
+    void handleAnalyzeOverallSyncUps(req, res);
   });
 
   if (process.env.NODE_ENV !== 'production') {
