@@ -76,7 +76,15 @@
 
 ```text
 .
-├── server.ts                       # Express server + Gemini API routes (incl. SSE streaming) + Vite/static serving
+├── api/
+│   ├── _lib/aiHandlers.ts          # Shared Gemini & health handlers (Vercel + Express)
+│   ├── health.ts                   # Vercel Serverless Function: GET /api/health
+│   ├── worklogs/parse-voice.ts     # Vercel Serverless Function: POST /api/worklogs/parse-voice
+│   └── syncups/
+│       ├── transcribe.ts           # Vercel Serverless Function: POST /api/syncups/transcribe
+│       └── analyze-overall.ts      # Vercel Serverless Function: POST /api/syncups/analyze-overall
+├── vercel.json                     # Vercel function timeout config (60s for AI routes)
+├── server.ts                       # Local/Node Express server + Vite/static serving
 ├── firebase-applet-config.json     # Firebase client configuration & database ID
 ├── firebase-blueprint.json         # Firestore schema & collection blueprint (IR)
 ├── firestore.rules                 # Hardened Firestore security rules
@@ -135,9 +143,9 @@ Defined in `firebase-blueprint.json` and enforced by `firestore.rules`:
 
 ---
 
-## Server API Endpoints
+## Server & Vercel Serverless API Endpoints
 
-All AI calls run strictly server-side inside `server.ts` so `GEMINI_API_KEY` is never exposed to the browser:
+All AI calls run strictly server-side (via Vercel Serverless Functions under `api/` in Vercel deployments, and via the shared handlers in `server.ts` for local/Node runs) so `GEMINI_API_KEY` is never exposed to the browser:
 
 - `GET /api/health` — Server health check.
 - `POST /api/worklogs/parse-voice` — Accepts compressed base64 audio (plus optional caption hint), target date, selected category, and user presets; uses `gemini-3.1-flash-lite` (with `gemini-4-hydrogen` fallback) to return `{ transcript, entries[] }`.
